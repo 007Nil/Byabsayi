@@ -1,5 +1,6 @@
 import { BOARD, type GameState, type Player } from '@byabsayi/shared';
 import { GRID_TEMPLATE } from '../../game/layout';
+import { litTiles } from '../../game/spotlight';
 import { useStore } from '../../store';
 import { Centre } from './Centre';
 import { BoardTile } from './BoardTile';
@@ -8,6 +9,8 @@ import { Tokens } from './Tokens';
 /** Fills the width it is given and stays square. Everything inside scales with it. */
 export function Board({ game, me }: { game: GameState; me: Player }) {
   const animating = useStore((s) => s.animating);
+  const spotlight = useStore((s) => s.spotlight);
+  const lit = litTiles(game.properties, spotlight);
   const { pending } = game;
   const activeTile = animating
     ? null
@@ -33,6 +36,7 @@ export function Board({ game, me }: { game: GameState; me: Player }) {
               property={property}
               owner={game.players.find((p) => p.id === property?.ownerId)}
               active={tile.id === activeTile}
+              dimmed={lit !== null && !lit.has(tile.id) && tile.id !== activeTile}
             />
           );
         })}

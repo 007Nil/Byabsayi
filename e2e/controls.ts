@@ -1,11 +1,12 @@
 /**
  * Clicks the controls the full game in run.ts never needs: selling, redeeming, both paid ways out of
- * jail, and leaving the waiting room. The dice are scripted, so every landing below is known.
+ * jail, and leaving the waiting room. Also the list of unsold deeds, and showing deeds on the board. The
+ * dice are scripted, so every landing below is known.
  */
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import type { GameState } from '@byabsayi/shared';
+import { BOARD, type GameState } from '@byabsayi/shared';
 import { chromium, type Page } from 'playwright-core';
 import { createApp } from '../server/src/app.js';
 import { shuffledDeck } from '../server/src/engine/cards.js';
@@ -117,6 +118,14 @@ try {
     await until('Asha can buy', buying);
     const row = ravi.locator(`[data-unsold="${host().position}"]`);
     if (index === 0) await row.filter({ hasText: 'Asha is deciding' }).waitFor();
+    if (index === route.length - 1) {
+      // The tile being decided on stays lit, though it is nobody's yet.
+      await ravi.getByRole('list', { name: 'Players' }).getByRole('button').first().click();
+      await click(ravi, 'Show on board');
+      await ravi.locator('[data-tile="0"][data-dimmed]').waitFor();
+      assert.equal(await ravi.locator(`[data-tile="${host().position}"][data-dimmed]`).count(), 0, 'the tile for sale is dimmed');
+      await ravi.keyboard.press('Escape');
+    }
     await click(asha, /^Buy/);
     await until('Asha has bought', managing);
     if (index === 0) {
@@ -135,6 +144,57 @@ try {
     await click(ravi, 'End turn');
     await until('it is Asha\'s turn', () => state().currentPlayerId === host().id);
   }
+
+  // Each way to light deeds dims exactly the other tiles, and the next tap ends that and still does its job.
+  const dimmed = async (page: Page): Promise<number[]> =>
+    (await page.locator('[data-dimmed]').evaluateAll((tiles) => tiles.map((tile) => Number(tile.getAttribute('data-tile'))))).sort((a, b) => a - b);
+  const expectLit = async (page: Page, ownerId: string | null): Promise<void> => {
+    const { properties } = state();
+    const others = BOARD.map((tile) => tile.id).filter((id) => !properties[id] || properties[id].ownerId !== ownerId);
+    await page.locator('[data-dimmed]').first().waitFor();
+    assert.deepEqual(await dimmed(page), others);
+  };
+  const noneDimmed = async (page: Page): Promise<void> => {
+    await page.locator('[data-dimmed]').first().waitFor({ state: 'detached' });
+  };
+  const players = ravi.getByRole('list', { name: 'Players' }).getByRole('button');
+  const showOnBoard = ravi.getByRole('button', { name: 'Show on board' });
+  await players.nth(1).click();
+  await ravi.getByRole('dialog').getByText('You own nothing yet').waitFor();
+  assert.equal(await showOnBoard.count(), 0, 'there is nothing of Ravi\'s to show');
+  await ravi.keyboard.press('Escape');
+  await players.nth(0).click();
+  await showOnBoard.click();
+  await ravi.getByRole('dialog').waitFor({ state: 'detached' });
+  await expectLit(ravi, host().id);
+  await ravi.locator('[data-tile="20"]').tap();
+  await ravi.getByRole('dialog', { name: 'Community Chest' }).waitFor();
+  await noneDimmed(ravi);
+  await ravi.keyboard.press('Escape');
+  await click(ravi, 'Deeds');
+  await click(ravi, /^Available/);
+  await showOnBoard.click();
+  await ravi.locator('#drawer').waitFor({ state: 'detached' });
+  await expectLit(ravi, null);
+  await ravi.getByRole('button', { name: 'Deeds', exact: true }).tap();
+  await ravi.locator('#drawer').waitFor();
+  await noneDimmed(ravi);
+  await click(ravi, 'My deeds');
+  await click(ravi, 'Close drawer');
+
+  // With a mouse or the keyboard, a player's row is enough.
+  await asha.setViewportSize({ width: 1280, height: 800 });
+  const own = asha.getByRole('list', { name: 'Players' }).getByRole('button').first();
+  await own.hover();
+  await expectLit(asha, host().id);
+  await asha.mouse.move(5, 5);
+  await noneDimmed(asha);
+  await asha.keyboard.press('Shift');
+  await own.focus();
+  await expectLit(asha, host().id);
+  await asha.keyboard.press('Escape');
+  await noneDimmed(asha);
+  await asha.setViewportSize({ width: 375, height: 667 });
 
   // Asha now owns Guwahati, Bhubaneswar and Patna.
   const patna = () => state().properties[4]!;
@@ -198,7 +258,7 @@ try {
   await asha.getByLabel('Your name').waitFor();
 
   assert.deepEqual(errors, []);
-  console.log('Passed: leave room, sell, redeem, jail card, jail fine and leave game, with no console errors');
+  console.log('Passed: leave room, sell, redeem, jail card, jail fine, unsold deeds, show on board and leave game, with no console errors');
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

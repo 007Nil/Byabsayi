@@ -1,6 +1,7 @@
 import type { GameState, Player } from '@byabsayi/shared';
 import { Bot } from 'lucide-react';
 import { rupees } from '../../game/theme';
+import { endSpotlight, setSpotlight } from '../../store';
 import { PlayerToken } from '../ui/PlayerToken';
 import { useSecondsLeft } from '../ui/hooks';
 
@@ -49,6 +50,10 @@ function PlayerRow({ game, player, isMe, onSelect }: EntryProps) {
       <button
         type="button"
         onClick={() => onSelect(player.id)}
+        onPointerEnter={(event) => event.pointerType === 'mouse' && setSpotlight(player.id)}
+        onPointerLeave={() => endSpotlight(player.id)}
+        onFocus={(event) => event.currentTarget.matches(':focus-visible') && setSpotlight(player.id)}
+        onBlur={() => endSpotlight(player.id)}
         aria-current={hasTurn || undefined}
         className={`flex min-h-13 w-full items-center gap-3 rounded-lg border-2 px-2.5 py-1 text-left hover:bg-raised ${hasTurn ? 'border-marigold bg-raised' : 'border-transparent bg-ground/60'} ${player.bankrupt ? 'opacity-55' : ''}`}
       >

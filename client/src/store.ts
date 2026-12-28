@@ -63,6 +63,8 @@ interface Store {
   muted: boolean;
   openTile: number | null;
   tradeDraft: TradeDraft | null;
+  /** Whose deeds stand out on the board: a player's id, or UNSOLD in game/spotlight.ts for those without an owner. */
+  spotlight: string | null;
   /** True for a moment while the deeds should catch the eye. */
   deedsNudged: boolean;
 }
@@ -85,6 +87,7 @@ export const useStore = create<Store>(() => ({
   muted: loadMuted(),
   openTile: null,
   tradeDraft: null,
+  spotlight: null,
   deedsNudged: false,
 }));
 
@@ -188,6 +191,16 @@ export const hideToast = (): void => set({ toast: null });
 export const openTile = (tileId: number | null): void => set({ openTile: tileId });
 export const draftTrade = (tradeDraft: TradeDraft | null): void => set({ tradeDraft });
 
+export const setSpotlight = (spotlight: string | null): void => set({ spotlight });
+/** Ends the spotlight unless it has moved to someone else. */
+export const endSpotlight = (of: string): void => set((s) => (s.spotlight === of ? { spotlight: null } : {}));
+
+/** Lights deeds on the board, out from under a phone's drawer. */
+export function showOnBoard(spotlight: string): void {
+  openPanel(null);
+  setSpotlight(spotlight);
+}
+
 const NUDGE_MS = 1_800;
 let nudgeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -207,7 +220,7 @@ export function toggleMuted(): void {
 
 /** Back to the home screen. */
 export function resetGame(): void {
-  set({ connection: 'idle', playerId: null, game: null, chat: [], unread: 0, panel: null, deedsView: 'mine', roll: null, openTile: null, tradeDraft: null });
+  set({ connection: 'idle', playerId: null, game: null, chat: [], unread: 0, panel: null, deedsView: 'mine', roll: null, openTile: null, tradeDraft: null, spotlight: null });
   snap();
 }
 

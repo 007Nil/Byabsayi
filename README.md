@@ -110,6 +110,8 @@ Each owned tile has a plate on its outer edge in its owner's colour, with their 
 
 **Deeds** switches between a player's own deeds and **Available**, the ones nobody has bought yet, with who holds the rest of each group. That list is only for information: a deed is bought by landing on it or by winning its auction.
 
+**Show on board**, in that list and in any player's deeds, dims every other tile until the next tap or Escape. With a mouse or the keyboard, pointing at a player's row beside the board does the same.
+
 ## Bots
 
 The host can add bots in the waiting room, one at a time or to fill every seat, so one person can start a game alone. Bots buy, bid, build, trade and get out of debt by the same rules as people, and see only what every player sees. They answer offers within a few seconds and leave their own offers open for 30.

@@ -1,7 +1,7 @@
 import { getTile, type GameState, type Player } from '@byabsayi/shared';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { tradePartners } from '../../game/trade';
-import { draftTrade, openTile, useStore } from '../../store';
+import { draftTrade, openTile, setSpotlight, showOnBoard, useStore } from '../../store';
 import { Board } from '../board/Board';
 import { DeedDialog } from '../board/DeedDialog';
 import { TradeBuilder } from '../trade/TradeBuilder';
@@ -15,6 +15,24 @@ import { Drawer, SidePanel } from './Panels';
 import { PlayerStrip } from './PlayerList';
 import { TopBar } from './TopBar';
 
+/** The next press anywhere, or Escape, ends the spotlight. The press still does whatever it was meant to. */
+function useSpotlightEnd(): void {
+  const isLit = useStore((s) => s.spotlight !== null);
+  useEffect(() => {
+    if (!isLit) return;
+    const end = (): void => setSpotlight(null);
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') end();
+    };
+    window.addEventListener('pointerdown', end, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', end, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [isLit]);
+}
+
 export function GameScreen({ game, me }: { game: GameState; me: Player }) {
   const wide = useMediaQuery('(min-width: 64rem)');
   const onItsSide = useMediaQuery('(orientation: landscape) and (height < 32rem)');
@@ -22,6 +40,7 @@ export function GameScreen({ game, me }: { game: GameState; me: Player }) {
   const tradeDraft = useStore((s) => s.tradeDraft);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = game.players.find((p) => p.id === selectedId);
+  useSpotlightEnd();
 
   return (
     <>
@@ -75,6 +94,19 @@ export function GameScreen({ game, me }: { game: GameState; me: Player }) {
             <span className="truncate">{selected.id === me.id ? 'My deeds' : selected.name}</span>
           </h2>
           <DeedList game={game} player={selected} isMe={selected.id === me.id} />
+          {Object.values(game.properties).some((p) => p.ownerId === selected.id) && (
+            <div className="px-3 pb-3">
+              <Button
+                className="w-full"
+                onClick={() => {
+                  setSelectedId(null);
+                  showOnBoard(selected.id);
+                }}
+              >
+                Show on board
+              </Button>
+            </div>
+          )}
           {selected.connected && tradePartners(game, me).includes(selected) && (
             <div className="px-3 pb-3">
               <Button

@@ -40,9 +40,11 @@ interface Props {
   property: PropertyState | undefined;
   owner: Player | undefined;
   active: boolean;
+  /** Set back, so that the tiles being shown stand out. */
+  dimmed: boolean;
 }
 
-export function BoardTile({ tile, property, owner, active }: Props) {
+export function BoardTile({ tile, property, owner, active, dimmed }: Props) {
   const { row, col, edge, corner } = cellOf(tile.id);
   const sideways = edge === 'left' || edge === 'right';
   const ownerColor = owner && PLAYER_HEX[owner.color];
@@ -54,8 +56,9 @@ export function BoardTile({ tile, property, owner, active }: Props) {
       type="button"
       aria-label={describe(tile, property, owner)}
       data-tile={tile.id}
+      data-dimmed={dimmed || undefined}
       onClick={() => openTile(tile.id)}
-      className={`relative flex overflow-hidden bg-paper text-ink hover:brightness-95 focus-visible:z-10 focus-visible:outline-offset-[-3px] ${corner ? 'flex-col' : DIRECTION[edge]}`}
+      className={`relative flex overflow-hidden bg-paper text-ink duration-150 hover:brightness-95 focus-visible:z-10 focus-visible:outline-offset-[-3px] motion-safe:transition-opacity ${dimmed ? 'opacity-30' : ''} ${corner ? 'flex-col' : DIRECTION[edge]}`}
       style={{
         gridRow: row,
         gridColumn: col,

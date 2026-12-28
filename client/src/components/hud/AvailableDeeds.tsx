@@ -1,9 +1,11 @@
 import { OWNABLE_TILES, type GameState, type OwnableTile, type Player } from '@byabsayi/shared';
 import { ChevronRight } from 'lucide-react';
+import { UNSOLD } from '../../game/spotlight';
 import { rupees } from '../../game/theme';
 import { deedGroups, stockText, unsoldCount, unsoldNote, type DeedGroup, type Holder } from '../../game/unsold';
-import { openTile, useStore } from '../../store';
+import { openTile, showOnBoard, useStore } from '../../store';
 import { DeedSwatch } from '../trade/parts';
+import { Button } from '../ui/Button';
 import { PlayerToken } from '../ui/PlayerToken';
 
 /** The deeds nobody has bought yet. For information only: they are bought on the board or at auction. */
@@ -27,6 +29,11 @@ export function AvailableDeeds({ game, me }: { game: GameState; me: Player }) {
           {left} of {OWNABLE_TILES.length} left
         </h3>
         {info && <p className="text-sm text-soft">{info}</p>}
+        {left > 0 && (
+          <Button className="mt-2 w-full" onClick={() => showOnBoard(UNSOLD)}>
+            Show on board
+          </Button>
+        )}
       </div>
 
       {groups
