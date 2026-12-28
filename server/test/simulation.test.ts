@@ -1,0 +1,197 @@
+import { BUILDING_POOL, OWNABLE_TILES, type TradeSide } from '@byabsayi/shared';
+import { describe, expect, it } from 'vitest';
+import { applyAction } from '../src/engine/reducer.js';
+import type { Action, EngineState, PlayerIntent, Rng } from '../src/engine/types.js';
+import { deepFreeze, durations, Game } from './helpers.js';
+import { buildingsInUse, checkInvariants, checkMoney, checkStock, seededRandom } from './invariants.js';
+
+type SimpleIntent = Exclude<PlayerIntent['type'], 'START' | 'BID' | 'PASS' | 'ADD_BOT' | 'REMOVE_BOT' | `TRADE_${string}`>;
+
+const ALL_INTENTS: readonly SimpleIntent[] = [
+  'ROLL', 'END_TURN', 'JAIL_PAY', 'JAIL_USE_CARD', 'BUY', 'DECLINE', 'BUILD', 'SELL_BUILDING', 'MORTGAGE', 'UNMORTGAGE',
+  'SETTLE_DEBT', 'DECLARE_BANKRUPTCY',
+];
+
+function plausibleIntents(state: EngineState): readonly SimpleIntent[] {
+  if (state.phase === 'ROLL_DICE') return ['ROLL', 'ROLL', 'JAIL_PAY', 'JAIL_USE_CARD'];
+  if (state.phase === 'MANAGE_PROPERTIES') {
+    return ['END_TURN', 'BUILD', 'BUILD', 'BUILD', 'BUILD', 'BUILD', 'SELL_BUILDING', 'MORTGAGE', 'UNMORTGAGE'];
+  }
+  if (state.pending?.type === 'BUY_OR_AUCTION') return ['BUY', 'BUY', 'BUY', 'DECLINE'];
+  if (state.pending?.type === 'DEBT_RESOLUTION') {
+    return [...Array<SimpleIntent>(6).fill('MORTGAGE'), ...Array<SimpleIntent>(6).fill('SELL_BUILDING'), 'SETTLE_DEBT', 'SETTLE_DEBT', 'DECLARE_BANKRUPTCY'];
+  }
+  return ALL_INTENTS;
+}
+
+function randomIntent(state: EngineState, random: () => number): PlayerIntent {
+  const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)]!;
+  const tileId = pick(OWNABLE_TILES).id;
+  // Mostly the expected actor, sometimes anyone, so illegal requests are exercised too.
+  const debtor = state.pending?.type === 'DEBT_RESOLUTION' ? state.pending.debts[0]!.debtorId : null;
+  const playerId = random() < 0.85 ? (debtor ?? state.currentPlayerId!) : pick(state.players).id;
+  if (state.pending?.type === 'AUCTION') {
+    const { auction } = state.pending;
+    const bidder = pick(state.players).id;
+    return random() < 0.5
+      ? { type: 'PASS', playerId: bidder, tileId: auction.tileId }
+      : { type: 'BID', playerId: bidder, tileId: auction.tileId, amount: auction.highBid + 100 + Math.floor(random() * 400) };
+  }
+  if (state.phase === 'MANAGE_PROPERTIES' && random() < 0.35) return randomTrade(state, random, pick);
+  const type = pick(random() < 0.9 ? plausibleIntents(state) : ALL_INTENTS);
+  switch (type) {
+    case 'BUILD':
+    case 'SELL_BUILDING':
+    case 'MORTGAGE':
+    case 'UNMORTGAGE':
+      return { type, playerId, tileId };
+    default:
+      return { type, playerId };
+  }
+}
+
+/** Offers between any two players, mostly of things they own, plus answers and withdrawals by anyone. */
+function randomTrade(state: EngineState, random: () => number, pick: <T>(items: readonly T[]) => T): PlayerIntent {
+  const open = state.trades.length > 0 ? pick(state.trades) : null;
+  const playerId = pick(state.players).id;
+  if (open && random() < 0.6) {
+    if (random() < 0.15) return { type: 'TRADE_CANCEL', playerId: random() < 0.8 ? open.fromId : playerId, tradeId: open.id };
+    return { type: 'TRADE_RESPOND', playerId: random() < 0.9 ? open.toId : playerId, tradeId: open.id, accept: random() < 0.7 };
+  }
+  const side = (ownerId: string): TradeSide => {
+    const player = state.players.find((p) => p.id === ownerId)!;
+    const owned = OWNABLE_TILES.filter((tile) => state.properties[tile.id]!.ownerId === ownerId || random() < 0.005);
+    return {
+      cash: random() < 0.6 ? Math.floor(random() * Math.min(player.cash * 1.05, 3_000)) : 0,
+      tileIds: owned.filter(() => random() < 0.3).map((tile) => tile.id),
+      jailFreeCards: random() < 0.5 ? player.jailFreeCards : 0,
+    };
+  };
+  const [fromId, toId] = random() < 0.5 ? [state.currentPlayerId!, playerId] : [playerId, state.currentPlayerId!];
+  const counterTo = open && random() < 0.3 ? open.id : undefined;
+  return { type: 'TRADE_PROPOSE', playerId: fromId, toId, give: side(fromId), receive: side(toId), counterTo };
+}
+
+/** Raise with SIM_GAMES=500 for a deeper search. */
+const GAMES = Number(process.env.SIM_GAMES ?? 40);
+const MAX_TURNS = 400;
+const MAX_ACTIONS = 40_000;
+
+/** Levels of the brown, sky, pink, orange and red sets, and the cash of p0 and p1, that leave the bank with at most three of a tier. */
+const NEAR_SHORTAGE = {
+  houses: { levels: [3, 3, 1, 0, 0], cash: [40_000, 40_000] },
+  // p0 cannot afford to free factories by replacing them with hotels.
+  factories: { levels: [4, 4, 4, 3, 3], cash: [0, 40_000] },
+  hotels: { levels: [5, 5, 5, 4, 0], cash: [40_000, 40_000] },
+  // Without cash, debts force hotels to be sold, which brings back more factories than the bank has.
+  'factories under hotels': { levels: [5, 5, 4, 4, 4], cash: [0, 0] },
+} as const;
+type Shortage = keyof typeof NEAR_SHORTAGE;
+
+/** p0 has the brown and sky sets and p1 the other three. */
+function nearShortage(seed: number, shortage: Shortage): Game {
+  const { levels, cash } = NEAR_SHORTAGE[shortage];
+  const game = new Game(2 + (seed % 5)).cash('p0', cash[0]).cash('p1', cash[1]);
+  const sets = [[1, 3, 4], [7, 8, 10], [12, 13, 16], [17, 19, 21], [23, 25, 26]];
+  sets.forEach((tileIds, i) => game.give(i < 2 ? 'p0' : 'p1', tileIds, { buildingLevel: levels[i]! }));
+  return game;
+}
+
+function simulate(seed: number, start = new Game(2 + (seed % 5))) {
+  const random = seededRandom(seed);
+  const rng: Rng = { die: () => 1 + Math.floor(random() * 6), int: (max) => Math.floor(random() * max) };
+  let { state, now } = start;
+  const seen = new Set<string>();
+  let turns = 0;
+  let previousVersion = state.version;
+
+  for (let step = 0; step < MAX_ACTIONS && turns < MAX_TURNS && state.phase !== 'GAME_OVER'; step++) {
+    const { deadline } = state;
+    const automatic = deadline?.kind === 'MOVE' || deadline?.kind === 'CARD';
+    const roll = random();
+    let action: Action;
+    if (!deadline) {
+      // Paused: time passes until somebody comes back.
+      now += Math.floor(random() * 300_000);
+      const away = state.players.filter((p) => !p.bankrupt);
+      action = { type: 'SET_CONNECTED', playerId: away[Math.floor(random() * away.length)]!.id, connected: true };
+    } else if (roll < 0.003) {
+      const player = state.players[Math.floor(random() * state.players.length)]!;
+      action = { type: 'SET_CONNECTED', playerId: player.id, connected: !player.connected };
+    } else if (roll < 0.0032) {
+      action = { type: 'FORFEIT', playerId: state.players[Math.floor(random() * state.players.length)]!.id };
+    } else if (automatic || roll < 0.02) {
+      now = Math.max(now, deadline.at);
+      action = {
+        type: deadline.kind === 'MOVE' ? 'MOVE_DONE' : deadline.kind === 'CARD' ? 'CARD_DONE' : 'TIMEOUT',
+        deadlineId: deadline.id,
+      };
+    } else {
+      now += Math.floor(random() * 500);
+      action = randomIntent(state, random);
+    }
+    const result = applyAction(deepFreeze(state), action, { rng, now, durations });
+    if (result.error) {
+      if (result.error.message.startsWith('The bank has no')) seen.add(result.error.message);
+      continue;
+    }
+    checkMoney(state, result.state, result.events);
+    checkInvariants(result.state);
+    checkStock(state, action, result.state, result.events);
+    const inUse = buildingsInUse(result.state);
+    for (const tier of ['house', 'factory', 'hotel'] as const) if (inUse[tier] > BUILDING_POOL[tier]) seen.add(`over the pool: ${tier}`);
+    if (result.state.version !== previousVersion + 1) throw new Error('version must increase by one');
+    previousVersion = result.state.version;
+    for (const event of result.events) {
+      seen.add(event.type === 'TRADE_CANCELLED' ? `${event.type}:${event.reason}` : event.type);
+      if (event.type === 'TURN_STARTED') turns += 1;
+    }
+    state = result.state;
+  }
+  return { state, seen, turns };
+}
+
+describe('random games', () => {
+  it(`keep money, ownership and cards consistent across ${GAMES} seeded games`, { timeout: 60_000 + GAMES * 2_000 }, () => {
+    const seen = new Set<string>();
+    let finished = 0;
+    for (let seed = 1; seed <= GAMES; seed++) {
+      let game;
+      try {
+        game = simulate(seed);
+      } catch (error) {
+        throw new Error(`Seed ${seed} failed`, { cause: error });
+      }
+      game.seen.forEach((type) => seen.add(type));
+      if (game.state.phase === 'GAME_OVER') finished += 1;
+      else expect(game.turns).toBeGreaterThanOrEqual(MAX_TURNS);
+    }
+    // Guard against a simulation that stopped exercising the interesting rules.
+    expect(finished).toBeGreaterThan(GAMES / 4);
+    for (const type of [
+      'JAILED', 'LEFT_JAIL', 'EXTRA_ROLL', 'CARD_DRAWN', 'JAIL_CARD_GAINED', 'AUCTION_ENDED', 'BUILDING_CHANGED',
+      'MORTGAGE_CHANGED', 'DEBT_OWED', 'PLAYER_BANKRUPT', 'TURN_SKIPPED', 'HOST_CHANGED', 'GAME_OVER',
+      'TRADE_PROPOSED', 'TRADE_ACCEPTED', 'TRADE_DECLINED', 'TRADE_CANCELLED:WITHDRAWN', 'TRADE_CANCELLED:REPLACED',
+      'TRADE_CANCELLED:COUNTERED', 'TRADE_CANCELLED:TURN_ENDED', 'TRADE_CANCELLED:PLAYER_LEFT', 'TRADE_CANCELLED:CHANGED',
+    ]) {
+      expect(seen).toContain(type);
+    }
+  });
+
+  it('never build beyond the bank\'s stock when they start near a shortage', { timeout: 60_000 + GAMES * 2_000 }, () => {
+    const seen = new Set<string>();
+    for (const shortage of Object.keys(NEAR_SHORTAGE) as Shortage[]) {
+      for (let seed = 1; seed <= Math.ceil(GAMES / 4); seed++) {
+        try {
+          simulate(seed, nearShortage(seed, shortage)).seen.forEach((type) => seen.add(type));
+        } catch (error) {
+          throw new Error(`Seed ${seed} short of ${shortage} failed`, { cause: error });
+        }
+      }
+    }
+    for (const refusal of ['houses', 'factories', 'hotels']) expect(seen).toContain(`The bank has no ${refusal} left.`);
+    // Sales that the bank cannot match with smaller buildings happened too, and were allowed.
+    expect(seen).toContain('over the pool: house');
+    expect(seen).toContain('over the pool: factory');
+  });
+});

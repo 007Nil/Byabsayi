@@ -1,0 +1,16 @@
+[
+  { "id": "chest-01", "deck": "COMMUNITY_CHEST", "text": "Diwali bonus from the office. Collect ₹1,000.", "effect": { "type": "MONEY", "amount": 1000 } },
+  { "id": "chest-02", "deck": "COMMUNITY_CHEST", "text": "It is your birthday. Every player gifts you ₹200.", "effect": { "type": "MONEY_EACH_PLAYER", "amount": 200 } },
+  { "id": "chest-03", "deck": "COMMUNITY_CHEST", "text": "Cousin's wedding shopping gets out of hand. Pay ₹1,000.", "effect": { "type": "MONEY", "amount": -1000 } },
+  { "id": "chest-04", "deck": "COMMUNITY_CHEST", "text": "Income tax refund arrives at last. Collect ₹500.", "effect": { "type": "MONEY", "amount": 500 } },
+  { "id": "chest-05", "deck": "COMMUNITY_CHEST", "text": "Your fixed deposit matures. Collect ₹2,000.", "effect": { "type": "MONEY", "amount": 2000 } },
+  { "id": "chest-06", "deck": "COMMUNITY_CHEST", "text": "Hospital bill for a cricket injury. Pay ₹700.", "effect": { "type": "MONEY", "amount": -700 } },
+  { "id": "chest-07", "deck": "COMMUNITY_CHEST", "text": "The panchayat vouches for you. Keep this card to leave Jail free.", "effect": { "type": "JAIL_FREE" } },
+  { "id": "chest-08", "deck": "COMMUNITY_CHEST", "text": "Electricity theft discovered at your godown. Go directly to Jail.", "effect": { "type": "GO_TO_JAIL" } },
+  { "id": "chest-09", "deck": "COMMUNITY_CHEST", "text": "Festival whitewash for every building. Pay ₹200 per house, ₹700 per factory and ₹800 per hotel.", "effect": { "type": "REPAIRS", "perHouse": 200, "perFactory": 700, "perHotel": 800 } },
+  { "id": "chest-10", "deck": "COMMUNITY_CHEST", "text": "Grandmother's blessings light your path. Advance to Start.", "effect": { "type": "MOVE_TO", "tileId": 0 } },
+  { "id": "chest-11", "deck": "COMMUNITY_CHEST", "text": "Your rangoli takes first prize in the colony. Collect ₹300.", "effect": { "type": "MONEY", "amount": 300 } },
+  { "id": "chest-12", "deck": "COMMUNITY_CHEST", "text": "School fees are due. Pay ₹500.", "effect": { "type": "MONEY", "amount": -500 } },
+  { "id": "chest-13", "deck": "COMMUNITY_CHEST", "text": "You organise the colony cricket match. Every player chips in ₹100.", "effect": { "type": "MONEY_EACH_PLAYER", "amount": 100 } },
+  { "id": "chest-14", "deck": "COMMUNITY_CHEST", "text": "An old family recipe sells to a restaurant chain. Collect ₹1,200.", "effect": { "type": "MONEY", "amount": 1200 } }
+]

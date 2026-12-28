@@ -1,0 +1,8 @@
+{
+  "brown": { "house": 500, "factory": 750, "hotel": 1000 },
+  "sky": { "house": 800, "factory": 1200, "hotel": 1600 },
+  "pink": { "house": 1000, "factory": 1500, "hotel": 2000 },
+  "orange": { "house": 1200, "factory": 1800, "hotel": 2400 },
+  "red": { "house": 1500, "factory": 2250, "hotel": 3000 },
+  "blue": { "house": 2000, "factory": 3000, "hotel": 4000 }
+}

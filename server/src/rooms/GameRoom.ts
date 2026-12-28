@@ -1,0 +1,233 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import type { Deadline, GameEvent, GameSettings, GameState, PlayerProfile } from '@byabsayi/shared';
+import { decide } from '../bots/decide.js';
+import { botTask, type BotTask } from '../bots/task.js';
+import { createGame } from '../engine/lobby.js';
+import { applyAction } from '../engine/reducer.js';
+import type {
+  Action,
+  Durations,
+  EngineState,
+  InternalAction,
+  PlayerIntent,
+  Rng,
+  RuleFailure,
+} from '../engine/types.js';
+import { toPublicState } from './serialize.js';
+import { SingleTimer } from './timers.js';
+
+interface Seat {
+  token: string;
+  /** The one connection that currently controls this seat. */
+  socketId: string | null;
+}
+
+export interface BotTiming {
+  /** Shortest and longest pause before a bot acts. Long enough for a thrown pair of dice to settle. */
+  thinkMinMs: number;
+  thinkMaxMs: number;
+  /** How long a bot leaves its own trade offer open before giving up on an answer. */
+  offerPatienceMs: number;
+}
+
+export interface RoomDeps {
+  rng: Rng;
+  /** Separate from the dice, so bots cannot influence or foresee them. */
+  botRng: Rng;
+  durations: Durations;
+  botTiming: BotTiming;
+  /** Called after every accepted action. */
+  onUpdate: (room: GameRoom, events: GameEvent[]) => void;
+}
+
+const TOKEN_BYTES = 32;
+
+function actionForDeadline({ id, kind }: Deadline): InternalAction {
+  if (kind === 'MOVE') return { type: 'MOVE_DONE', deadlineId: id };
+  if (kind === 'CARD') return { type: 'CARD_DONE', deadlineId: id };
+  return { type: 'TIMEOUT', deadlineId: id };
+}
+
+function tokensMatch(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+/** One game plus the seats controlling it. Owns the game's single deadline timer and the bots' timer. */
+export class GameRoom {
+  readonly code: string;
+  readonly #deps: RoomDeps;
+  readonly #seats = new Map<string, Seat>();
+  readonly #timer = new SingleTimer();
+  readonly #botTimer = new SingleTimer();
+  /** What the bot timer is running for, or null when it is not running. */
+  #botTaskKey: string | null = null;
+  #state: EngineState;
+  #closed = false;
+
+  constructor(code: string, settings: GameSettings, deps: RoomDeps) {
+    this.code = code;
+    this.#deps = deps;
+    this.#state = createGame({ roomCode: code, settings });
+  }
+
+  get publicState(): GameState {
+    return toPublicState(this.#state);
+  }
+
+  get isFinished(): boolean {
+    return this.#state.phase === 'GAME_OVER';
+  }
+
+  get isEmpty(): boolean {
+    return this.#seats.size === 0;
+  }
+
+  get hasConnectedHuman(): boolean {
+    return this.#state.players.some((p) => p.connected && !p.isBot);
+  }
+
+  playerName(playerId: string): string | undefined {
+    return this.#state.players.find((p) => p.id === playerId)?.name;
+  }
+
+  controls(playerId: string, socketId: string): boolean {
+    return this.#seats.get(playerId)?.socketId === socketId;
+  }
+
+  ownsToken(playerId: string, playerToken: string): boolean {
+    const seat = this.#seats.get(playerId);
+    return seat !== undefined && tokensMatch(seat.token, playerToken);
+  }
+
+  join(profile: PlayerProfile, socketId: string): { playerId: string; playerToken: string } | { error: RuleFailure } {
+    const playerId = randomBytes(8).toString('hex');
+    const playerToken = randomBytes(TOKEN_BYTES).toString('base64url');
+    this.#seats.set(playerId, { token: playerToken, socketId });
+    const { name, avatar, color } = profile;
+    const error = this.#dispatch({ type: 'ADD_PLAYER', playerId, name, avatar, color });
+    if (error) {
+      this.#seats.delete(playerId);
+      return { error };
+    }
+    return { playerId, playerToken };
+  }
+
+  /** Rebinds a seat to a new connection. Returns the connection it displaced, if any. */
+  rejoin(playerToken: string, socketId: string): { playerId: string; replacedSocketId: string | null } | null {
+    for (const [playerId, seat] of this.#seats) {
+      if (!tokensMatch(seat.token, playerToken)) continue;
+      const replacedSocketId = seat.socketId === socketId ? null : seat.socketId;
+      seat.socketId = socketId;
+      if (!this.#isConnected(playerId)) this.#dispatch({ type: 'SET_CONNECTED', playerId, connected: true });
+      return { playerId, replacedSocketId };
+    }
+    return null;
+  }
+
+  /** Ignored unless the socket still controls the seat: disconnects can arrive after a rejoin. */
+  disconnect(playerId: string, socketId: string): void {
+    const seat = this.#seats.get(playerId);
+    if (seat?.socketId !== socketId) return;
+    seat.socketId = null;
+    this.#dispatch({ type: 'SET_CONNECTED', playerId, connected: false });
+  }
+
+  leave(playerId: string): void {
+    this.#seats.delete(playerId);
+    this.#dispatch({ type: 'FORFEIT', playerId });
+  }
+
+  addBot(hostId: string): RuleFailure | null {
+    return this.#dispatch({ type: 'ADD_BOT', playerId: hostId, botId: randomBytes(8).toString('hex') });
+  }
+
+  perform(intent: PlayerIntent): RuleFailure | null {
+    return this.#dispatch(intent);
+  }
+
+  close(): void {
+    this.#closed = true;
+    this.#timer.clear();
+    this.#clearBotTimer();
+  }
+
+  #isConnected(playerId: string): boolean {
+    return this.#state.players.some((p) => p.id === playerId && p.connected);
+  }
+
+  #dispatch(action: Action): RuleFailure | null {
+    const { rng, durations, onUpdate } = this.#deps;
+    const result = applyAction(this.#state, action, { rng, durations, now: Date.now() });
+    if (result.error) return result.error;
+    if (result.state === this.#state) return null;
+
+    this.#state = result.state;
+    this.#dropRemovedSeats();
+    this.#scheduleDeadline();
+    this.#scheduleBot();
+    onUpdate(this, result.events);
+    return null;
+  }
+
+  /** The engine frees lobby seats whose grace period expired. */
+  #dropRemovedSeats(): void {
+    const present = new Set(this.#state.players.map((p) => p.id));
+    for (const playerId of this.#seats.keys()) {
+      if (!present.has(playerId)) this.#seats.delete(playerId);
+    }
+  }
+
+  #scheduleDeadline(): void {
+    const { deadline } = this.#state;
+    if (!deadline || this.#closed) return this.#timer.clear();
+    this.#timer.set(deadline.at, () => {
+      try {
+        this.#dispatch(actionForDeadline(deadline));
+      } catch (error) {
+        console.error(`Room ${this.code}: timed action failed`, error);
+      }
+    });
+  }
+
+  #clearBotTimer(): void {
+    this.#botTimer.clear();
+    this.#botTaskKey = null;
+  }
+
+  /**
+   * Bots only ever act from here, once per accepted change of state. A refused or missing move
+   * changes nothing, so it is not retried, and the deadline carries the game on as for anyone else.
+   */
+  #scheduleBot(): void {
+    const task = this.#closed ? null : botTask(this.publicState);
+    if (!task) return this.#clearBotTimer();
+    if (task.key === this.#botTaskKey) return;
+    this.#botTaskKey = task.key;
+    this.#botTimer.set(Date.now() + this.#botDelay(task), () => {
+      this.#botTaskKey = null;
+      try {
+        this.#actAsBot(task.key);
+      } catch (error) {
+        console.error(`Room ${this.code}: bot move failed`, error);
+      }
+    });
+  }
+
+  #botDelay({ awaitingAnswer }: BotTask): number {
+    const { thinkMinMs, thinkMaxMs, offerPatienceMs } = this.#deps.botTiming;
+    return awaitingAnswer ? offerPatienceMs : thinkMinMs + this.#deps.botRng.int(thinkMaxMs - thinkMinMs + 1);
+  }
+
+  #actAsBot(expectedKey: string): void {
+    const state = this.publicState;
+    const task = botTask(state);
+    if (this.#closed || task?.key !== expectedKey) return;
+    const botId = task.botIds[this.#deps.botRng.int(task.botIds.length)];
+    const intent = botId === undefined ? null : decide(state, botId, this.#deps.botRng);
+    if (!intent) return;
+    const error = this.#dispatch(intent);
+    if (error) console.warn(`Room ${this.code}: bot ${intent.type} refused: ${error.code} ${error.message}`);
+  }
+}

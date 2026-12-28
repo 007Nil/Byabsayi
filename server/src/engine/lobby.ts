@@ -1,0 +1,131 @@
+import {
+  AVATARS,
+  MIN_PLAYERS,
+  OWNABLE_TILES,
+  PLAYER_COLORS,
+  type GameState,
+  type Player,
+  type PlayerColor,
+} from '@byabsayi/shared';
+import { shuffledDeck } from './cards.js';
+import { emit, log, type Ctx } from './context.js';
+import { beginTurn } from './turn.js';
+import { RuleError, type EngineState, type NewGame } from './types.js';
+
+export function createGame({ roomCode, settings }: NewGame): EngineState {
+  return {
+    roomCode,
+    version: 0,
+    settings: { ...settings },
+    phase: 'LOBBY',
+    pending: null,
+    players: [],
+    currentPlayerId: null,
+    turn: 0,
+    dice: null,
+    doublesCount: 0,
+    properties: Object.fromEntries(
+      OWNABLE_TILES.map((tile) => [tile.id, { ownerId: null, buildingLevel: 0, mortgaged: false }]),
+    ),
+    trades: [],
+    pastTrades: [],
+    log: [],
+    deadline: null,
+    winnerId: null,
+    secret: { decks: { CHANCE: [], COMMUNITY_CHEST: [] }, heldJailCards: {}, stepSeq: 0, stepEndsAt: 0, tradeSeq: 0, pausedAt: null },
+  };
+}
+
+export function freeColors(state: Pick<GameState, 'players'>): PlayerColor[] {
+  return PLAYER_COLORS.filter((color) => !state.players.some((p) => p.color === color));
+}
+
+type NewPlayer = Pick<Player, 'name' | 'avatar' | 'color'> & { playerId: string };
+
+export function addPlayer(ctx: Ctx, newcomer: NewPlayer): void {
+  seat(ctx, newcomer, false);
+}
+
+function seat(ctx: Ctx, newcomer: NewPlayer, isBot: boolean): void {
+  const { state } = ctx;
+  if (state.phase !== 'LOBBY') throw new RuleError('GAME_IN_PROGRESS', 'This game has already started.');
+  if (state.players.length >= state.settings.maxPlayers) throw new RuleError('ROOM_FULL', 'This room is full.');
+  if (!freeColors(state).includes(newcomer.color)) throw new RuleError('COLOR_TAKEN', 'That colour is taken.');
+  state.players.push({
+    id: newcomer.playerId,
+    name: newcomer.name,
+    avatar: newcomer.avatar,
+    color: newcomer.color,
+    isBot,
+    isHost: state.players.length === 0,
+    connected: true,
+    graceEndsAt: null,
+    cash: state.settings.startingCash,
+    position: 0,
+    jail: { inJail: false, attempts: 0 },
+    jailFreeCards: 0,
+    bankrupt: false,
+    place: null,
+    skippedTurns: 0,
+  });
+  emit(ctx, { type: 'PLAYER_JOINED', playerId: newcomer.playerId });
+  log(ctx, `${newcomer.name} joined.`);
+}
+
+const BOT_NAMES = [
+  'Aarav', 'Diya', 'Farhan', 'Gurpreet', 'Ishita', 'Kabir', 'Lakshmi', 'Meera', 'Nikhil', 'Pooja', 'Rohan', 'Sunita',
+  'Tanvi', 'Vikram', 'Zoya',
+];
+
+function requireHostInLobby(state: EngineState, player: Player): void {
+  if (state.phase !== 'LOBBY') throw new RuleError('GAME_IN_PROGRESS', 'This game has already started.');
+  if (!player.isHost) throw new RuleError('NOT_HOST', 'Only the host can add or remove bots.');
+}
+
+export function addBot(ctx: Ctx, host: Player, botId: string): void {
+  const { state } = ctx;
+  requireHostInLobby(state, host);
+  const taken = new Set(state.players.map((p) => p.name.toLowerCase()));
+  const pick = <T>(items: readonly T[]): T => {
+    const item = items[ctx.rng.int(items.length)];
+    if (item === undefined) throw new RuleError('ROOM_FULL', 'This room is full.');
+    return item;
+  };
+  const newcomer = {
+    playerId: botId,
+    name: pick(BOT_NAMES.filter((name) => !taken.has(name.toLowerCase()))),
+    avatar: pick(AVATARS.filter((avatar) => !state.players.some((p) => p.avatar === avatar))),
+    color: pick(freeColors(state)),
+  };
+  seat(ctx, newcomer, true);
+}
+
+export function removeBot(ctx: Ctx, host: Player, botId: string): void {
+  requireHostInLobby(ctx.state, host);
+  const bot = ctx.state.players.find((p) => p.id === botId);
+  if (!bot?.isBot) throw new RuleError('NOT_ALLOWED', 'That seat is not a bot.');
+  removeFromLobby(ctx, bot);
+}
+
+export function removeFromLobby(ctx: Ctx, player: Player): void {
+  ctx.state.players = ctx.state.players.filter((p) => p.id !== player.id);
+  emit(ctx, { type: 'PLAYER_LEFT', playerId: player.id });
+  log(ctx, `${player.name} left.`);
+}
+
+export function startGame(ctx: Ctx, player: Player): void {
+  const { state } = ctx;
+  if (state.phase !== 'LOBBY') throw new RuleError('WRONG_PHASE', 'The game has already started.');
+  if (!player.isHost) throw new RuleError('NOT_HOST', 'Only the host can start the game.');
+  const [first] = state.players;
+  if (!first || state.players.length < MIN_PLAYERS) {
+    throw new RuleError('NOT_ENOUGH_PLAYERS', `You need at least ${MIN_PLAYERS} players.`);
+  }
+  state.secret.decks = {
+    CHANCE: shuffledDeck('CHANCE', ctx.rng),
+    COMMUNITY_CHEST: shuffledDeck('COMMUNITY_CHEST', ctx.rng),
+  };
+  emit(ctx, { type: 'GAME_STARTED' });
+  log(ctx, 'The game has started.');
+  beginTurn(ctx, first);
+}

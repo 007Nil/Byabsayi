@@ -1,0 +1,31 @@
+{
+  "name": "byabsayi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "npm run build -w @byabsayi/shared && concurrently -k -n server,client -c cyan,yellow \"npm run dev -w @byabsayi/server\" \"npm run dev -w @byabsayi/client\"",
+    "build": "tsc -b shared server && npm run build -w @byabsayi/client",
+    "start": "npm run start -w @byabsayi/server",
+    "typecheck": "tsc -b shared server && npm run typecheck -w @byabsayi/client && tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "npm run build && tsx e2e/run.ts desktop && tsx e2e/run.ts phone && tsx e2e/controls.ts && tsx e2e/trade.ts && tsx e2e/bots.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "concurrently": "^10.1.0",
+    "playwright-core": "^1.66.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

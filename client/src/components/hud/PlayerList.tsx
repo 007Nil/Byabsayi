@@ -1,0 +1,117 @@
+import type { GameState, Player } from '@byabsayi/shared';
+import { Bot } from 'lucide-react';
+import { rupees } from '../../game/theme';
+import { PlayerToken } from '../ui/PlayerToken';
+import { useSecondsLeft } from '../ui/hooks';
+
+const deedCount = (game: GameState, playerId: string): number =>
+  Object.values(game.properties).filter((p) => p.ownerId === playerId).length;
+
+/** Short status, most important first. */
+function useStatus(player: Player): string | null {
+  const grace = useSecondsLeft(player.bankrupt ? null : player.graceEndsAt);
+  if (player.bankrupt) return 'Bankrupt';
+  if (!player.connected) return grace ? `Away ${grace}s` : 'Away';
+  if (player.jail.inJail) return 'In jail';
+  return null;
+}
+
+interface Props {
+  game: GameState;
+  me: Player;
+  onSelect: (playerId: string) => void;
+}
+
+export function PlayerList({ game, me, onSelect }: Props) {
+  return (
+    <ul className="space-y-1.5 p-3" aria-label="Players">
+      {game.players.map((player) => (
+        <PlayerRow key={player.id} game={game} player={player} isMe={player.id === me.id} onSelect={onSelect} />
+      ))}
+    </ul>
+  );
+}
+
+interface EntryProps {
+  game: GameState;
+  player: Player;
+  isMe: boolean;
+  onSelect: (playerId: string) => void;
+}
+
+function PlayerRow({ game, player, isMe, onSelect }: EntryProps) {
+  const status = useStatus(player);
+  const hasTurn = game.currentPlayerId === player.id && game.phase !== 'GAME_OVER';
+  const deeds = deedCount(game, player.id);
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => onSelect(player.id)}
+        aria-current={hasTurn || undefined}
+        className={`flex min-h-13 w-full items-center gap-3 rounded-lg border-2 px-2.5 py-1 text-left hover:bg-raised ${hasTurn ? 'border-marigold bg-raised' : 'border-transparent bg-ground/60'} ${player.bankrupt ? 'opacity-55' : ''}`}
+      >
+        <PlayerToken player={player} />
+        <span className="min-w-0 flex-1 leading-tight">
+          <span className="block truncate font-bold">
+            {player.name}
+            {isMe && <span className="font-normal text-soft"> (you)</span>}
+            {player.isBot && <Bot size={16} className="ml-1.5 inline align-[-2px] text-soft" aria-label="Bot" />}
+          </span>
+          <span className="block truncate text-sm text-soft">
+            {status && <strong className="text-marigold">{status}</strong>}
+            {status && !player.bankrupt && ', '}
+            {!player.bankrupt && `${deeds} ${deeds === 1 ? 'deed' : 'deeds'}`}
+            {player.jailFreeCards > 0 && `, ${player.jailFreeCards} jail-free`}
+          </span>
+        </span>
+        <span className="tabular font-display text-lg font-bold">{rupees(player.cash)}</span>
+      </button>
+    </li>
+  );
+}
+
+/** One line of players for phones. */
+export function PlayerStrip({ game, me, onSelect }: Props) {
+  return (
+    <ul className="flex gap-1 px-1" aria-label="Players">
+      {game.players.map((player) => (
+        <PlayerChip key={player.id} game={game} player={player} isMe={player.id === me.id} onSelect={onSelect} />
+      ))}
+    </ul>
+  );
+}
+
+function PlayerChip({ game, player, isMe, onSelect }: EntryProps) {
+  const status = useStatus(player);
+  const hasTurn = game.currentPlayerId === player.id && game.phase !== 'GAME_OVER';
+  const roomy = game.players.length <= 3;
+  return (
+    <li className="min-w-0 flex-1">
+      <button
+        type="button"
+        onClick={() => onSelect(player.id)}
+        aria-current={hasTurn || undefined}
+        aria-label={`${player.name}${isMe ? ' (you)' : player.isBot ? ' (bot)' : ''}, ${rupees(player.cash)}${status ? `, ${status}` : ''}`}
+        className={`flex h-15 w-full items-center justify-center rounded-lg border-2 ${roomy ? 'gap-2 px-1' : 'flex-col gap-0.5'} ${hasTurn ? 'border-marigold bg-raised' : 'border-transparent bg-panel'} ${player.bankrupt ? 'opacity-50' : ''}`}
+      >
+        <span className="relative flex-none">
+          <PlayerToken player={player} className={roomy ? 'size-8 text-lg' : 'size-5 text-xs'} />
+          {player.isBot && (
+            <Bot
+              className={`absolute rounded-full bg-ink text-paper ${roomy ? '-right-1.5 -bottom-1 size-4 p-px' : '-right-3 -bottom-0.5 size-3.5 p-px'}`}
+              aria-hidden
+            />
+          )}
+        </span>
+        <span className={`min-w-0 leading-tight ${roomy ? 'text-left' : 'w-full text-center'}`}>
+          {roomy && <span className="block truncate text-sm">{isMe ? 'You' : player.name}</span>}
+          {!player.bankrupt && (
+            <span className={`tabular block truncate font-bold ${roomy ? 'text-sm' : 'text-xs short:max-[45rem]:text-[10px]'}`}>{rupees(player.cash)}</span>
+          )}
+          {status && <span className="block truncate text-[11px] leading-none font-bold text-marigold">{player.bankrupt ? 'Out' : status}</span>}
+        </span>
+      </button>
+    </li>
+  );
+}

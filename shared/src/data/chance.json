@@ -1,0 +1,16 @@
+[
+  { "id": "chance-01", "deck": "CHANCE", "text": "Your startup pitch wins a national contest. Collect ₹1,500.", "effect": { "type": "MONEY", "amount": 1500 } },
+  { "id": "chance-02", "deck": "CHANCE", "text": "Caught speeding on the expressway. Pay a ₹300 challan.", "effect": { "type": "MONEY", "amount": -300 } },
+  { "id": "chance-03", "deck": "CHANCE", "text": "A film producer wants you in Mumbai. Travel there at once.", "effect": { "type": "MOVE_TO", "tileId": 35 } },
+  { "id": "chance-04", "deck": "CHANCE", "text": "Tatkal ticket confirmed! Board at Eastern Railway.", "effect": { "type": "MOVE_TO", "tileId": 14 } },
+  { "id": "chance-05", "deck": "CHANCE", "text": "Back to where it all began. Advance to Start.", "effect": { "type": "MOVE_TO", "tileId": 0 } },
+  { "id": "chance-06", "deck": "CHANCE", "text": "Wrong turn in the old bazaar. Go back 3 spaces.", "effect": { "type": "MOVE_BY", "steps": -3 } },
+  { "id": "chance-07", "deck": "CHANCE", "text": "Raided for an unlicensed kite factory. Go directly to Jail.", "effect": { "type": "GO_TO_JAIL" } },
+  { "id": "chance-08", "deck": "CHANCE", "text": "A sharp lawyer owes you a favour. Keep this card to leave Jail free.", "effect": { "type": "JAIL_FREE" } },
+  { "id": "chance-09", "deck": "CHANCE", "text": "Monsoon damage across the city. Pay ₹250 per house, ₹850 per factory and ₹1,000 per hotel.", "effect": { "type": "REPAIRS", "perHouse": 250, "perFactory": 850, "perHotel": 1000 } },
+  { "id": "chance-10", "deck": "CHANCE", "text": "You lose the cricket bet. Treat every player to ₹200 of biryani.", "effect": { "type": "MONEY_EACH_PLAYER", "amount": -200 } },
+  { "id": "chance-11", "deck": "CHANCE", "text": "Your mango export order clears customs. Collect ₹1,000.", "effect": { "type": "MONEY", "amount": 1000 } },
+  { "id": "chance-12", "deck": "CHANCE", "text": "Weekend plans finally happen. Drive to Goa.", "effect": { "type": "MOVE_TO", "tileId": 23 } },
+  { "id": "chance-13", "deck": "CHANCE", "text": "Green signal all the way. Move ahead 4 spaces.", "effect": { "type": "MOVE_BY", "steps": 4 } },
+  { "id": "chance-14", "deck": "CHANCE", "text": "Phone slips into the lake on a boat ride. Pay ₹800 for a new one.", "effect": { "type": "MONEY", "amount": -800 } }
+]
