@@ -1,3 +1,4 @@
+import type { Avatar, PlayerColor } from '@byabsayi/shared';
 import { describe, expect, it } from 'vitest';
 import { durations, Game } from './helpers.js';
 
@@ -19,6 +20,22 @@ describe('lobby', () => {
     expect(game.rejects({ ...add, color: 'pink' })).toBe('ROOM_FULL');
     game.do({ type: 'START', playerId: 'p0' });
     expect(game.rejects({ ...add, color: 'pink' })).toBe('GAME_IN_PROGRESS');
+  });
+
+  it('gives everyone a different avatar, keeping the one asked for when it is free', () => {
+    const join = (playerId: string, avatar: Avatar, color: PlayerColor, name = playerId) => ({ type: 'ADD_PLAYER', playerId, name, avatar, color }) as const;
+    const game = new Game(0, { started: false }).do(join('a', 'elephant', 'red')).do(join('b', 'kite', 'blue'));
+    const avatars = () => game.state.players.map((p) => p.avatar);
+    expect(avatars()).toEqual(['elephant', 'kite']);
+    game.do(join('c', 'kite', 'green')).do(join('d', 'lotus', 'yellow'));
+    expect(avatars()).toEqual(['elephant', 'kite', 'tiger', 'lotus']);
+
+    const before = structuredClone(game.state.players);
+    expect(game.rejects(join('e', 'kite', 'pink', 'a'))).toBe('NAME_TAKEN');
+    expect(game.rejects(join('e', 'kite', 'red'))).toBe('COLOR_TAKEN');
+    expect(game.state.players).toEqual(before);
+    game.do(join('e', 'kite', 'pink')).do(join('f', 'kite', 'teal'));
+    expect(new Set(avatars()).size).toBe(6);
   });
 
   it('frees a disconnected seat after the grace period and moves the host', () => {

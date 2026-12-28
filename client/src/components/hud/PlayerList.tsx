@@ -4,8 +4,10 @@ import { rupees } from '../../game/theme';
 import { PlayerToken } from '../ui/PlayerToken';
 import { useSecondsLeft } from '../ui/hooks';
 
-const deedCount = (game: GameState, playerId: string): number =>
-  Object.values(game.properties).filter((p) => p.ownerId === playerId).length;
+function deedCount(game: GameState, playerId: string): string {
+  const count = Object.values(game.properties).filter((p) => p.ownerId === playerId).length;
+  return `${count} ${count === 1 ? 'deed' : 'deeds'}`;
+}
 
 /** Short status, most important first. */
 function useStatus(player: Player): string | null {
@@ -42,7 +44,6 @@ interface EntryProps {
 function PlayerRow({ game, player, isMe, onSelect }: EntryProps) {
   const status = useStatus(player);
   const hasTurn = game.currentPlayerId === player.id && game.phase !== 'GAME_OVER';
-  const deeds = deedCount(game, player.id);
   return (
     <li>
       <button
@@ -61,7 +62,7 @@ function PlayerRow({ game, player, isMe, onSelect }: EntryProps) {
           <span className="block truncate text-sm text-soft">
             {status && <strong className="text-marigold">{status}</strong>}
             {status && !player.bankrupt && ', '}
-            {!player.bankrupt && `${deeds} ${deeds === 1 ? 'deed' : 'deeds'}`}
+            {!player.bankrupt && deedCount(game, player.id)}
             {player.jailFreeCards > 0 && `, ${player.jailFreeCards} jail-free`}
           </span>
         </span>
@@ -92,7 +93,7 @@ function PlayerChip({ game, player, isMe, onSelect }: EntryProps) {
         type="button"
         onClick={() => onSelect(player.id)}
         aria-current={hasTurn || undefined}
-        aria-label={`${player.name}${isMe ? ' (you)' : player.isBot ? ' (bot)' : ''}, ${rupees(player.cash)}${status ? `, ${status}` : ''}`}
+        aria-label={`${player.name}${isMe ? ' (you)' : player.isBot ? ' (bot)' : ''}, ${rupees(player.cash)}${player.bankrupt ? '' : `, ${deedCount(game, player.id)}`}${status ? `, ${status}` : ''}`}
         className={`flex h-15 w-full items-center justify-center rounded-lg border-2 ${roomy ? 'gap-2 px-1' : 'flex-col gap-0.5'} ${hasTurn ? 'border-marigold bg-raised' : 'border-transparent bg-panel'} ${player.bankrupt ? 'opacity-50' : ''}`}
       >
         <span className="relative flex-none">

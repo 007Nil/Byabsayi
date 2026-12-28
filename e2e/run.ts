@@ -12,7 +12,7 @@ import { mkdirSync } from 'node:fs';
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { GameState } from '@byabsayi/shared';
+import { OWNABLE_TILES, type GameState } from '@byabsayi/shared';
 import { chromium, type Page } from 'playwright-core';
 import { createApp } from '../server/src/app.js';
 import type { PlayerIntent } from '../server/src/engine/types.js';
@@ -204,9 +204,50 @@ async function perform(intent: PlayerIntent): Promise<void> {
   }
 }
 
-/** Both screens must agree with the server about every wallet and every token. */
+const ownersShown = (page: Page): Promise<string> =>
+  page.evaluate(
+    (ids) => ids.map((id) => `${id}: ${document.querySelector(`[data-tile="${id}"] [data-owner]`)?.getAttribute('data-owner') ?? null}`).join(),
+    OWNABLE_TILES.map((tile) => tile.id),
+  );
+
+/** On small screens the owner's plate leaves only just enough room for the names. */
+async function assertNamesClear(): Promise<void> {
+  const original = phone.viewportSize()!;
+  for (const [width, height] of [[375, 667], [320, 568]] as const) {
+    await phone.setViewportSize({ width, height });
+    await phone.waitForTimeout(200);
+    const { checked, covered } = await phone.evaluate(() => {
+      const covered: string[] = [];
+      let checked = 0;
+      for (const plate of document.querySelectorAll('[data-tile] > [data-owner]')) {
+        const tile = plate.parentElement!;
+        const name = [...tile.querySelectorAll('span')].find((span) => span !== plate && !plate.contains(span) && !span.children.length && span.textContent && span.checkVisibility());
+        if (!name) continue;
+        checked += 1;
+        const text = document.createRange();
+        text.selectNodeContents(name);
+        const a = text.getBoundingClientRect();
+        // The plate and, on a city, the band of its set.
+        const strips = [...tile.children].filter((child) => (child as HTMLElement).style.background);
+        for (const other of strips) {
+          const b = other.getBoundingClientRect();
+          const across = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const down = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (across > 0 && down > 0) covered.push(`${name.textContent} by ${Math.min(across, down).toFixed(2)}px`);
+        }
+      }
+      return { checked, covered };
+    });
+    assert.ok(checked > 0, 'no owned tile shows a name');
+    assert.deepEqual(covered, [], `names are covered at ${width}x${height}`);
+  }
+  await phone.setViewportSize(original);
+}
+
+/** Both screens must agree with the server about every wallet, every token and every owner. */
 async function assertScreensMatch(): Promise<void> {
-  const { players } = state();
+  const { players, properties } = state();
+  const owners = OWNABLE_TILES.map(({ id }) => `${id}: ${properties[id]!.ownerId}`).join();
   for (const page of [desk, phone]) {
     for (const player of players) {
       const entry = page.getByRole('list', { name: 'Players' }).first().getByRole('button').nth(players.indexOf(player));
@@ -215,6 +256,7 @@ async function assertScreensMatch(): Promise<void> {
       const token = page.locator(`[data-token="${player.id}"]`);
       await waitUntil(`${player.name}'s token is on ${player.position}`, async () => (await token.getAttribute('data-at')) === `${player.position}`);
     }
+    await waitUntil('every deed shows its owner', async () => (await ownersShown(page)) === owners);
   }
 }
 
@@ -312,6 +354,7 @@ async function checkChat(): Promise<void> {
 
 async function playToTheEnd(): Promise<void> {
   const done = new Set<PlayerIntent['type']>();
+  let checkedNames = false;
   let recovered = false;
   for (let actions = 0; state().phase !== 'GAME_OVER'; ) {
     const now = state();
@@ -353,10 +396,15 @@ async function playToTheEnd(): Promise<void> {
     if (intent.type === 'END_TURN' && steps === 1) {
       await assertScreensMatch();
       await assertNoSidewaysScroll(phone);
-      if (actions > forecast.actions * 0.6) await shoot('mid-game');
+      if (actions > forecast.actions * 0.6) {
+        await shoot('mid-game');
+        if (!checkedNames) await assertNamesClear();
+        checkedNames = true;
+      }
     }
     assert.ok(actions <= forecast.actions, 'the game left its script');
   }
+  assert.ok(checkedNames, 'the names on the board were never checked');
   for (const type of NEEDED) assert.ok(done.has(type), `${type} never happened`);
 }
 

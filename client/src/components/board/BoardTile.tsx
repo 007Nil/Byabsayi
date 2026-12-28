@@ -1,11 +1,11 @@
 import { buildingsAt, isOwnable, type Player, type PropertyState, type Tile } from '@byabsayi/shared';
 import { buildingsText } from '../../game/deed';
 import { cellOf, type Edge } from '../../game/layout';
-import { GROUP_COLORS, PLAYER_HEX, rupees, SHORT_NAMES } from '../../game/theme';
+import { AVATAR_EMOJI, GROUP_COLORS, PLAYER_HEX, rupees, SHORT_NAMES } from '../../game/theme';
 import { openTile } from '../../store';
 import { TileIcon } from './TileIcon';
 
-/** Stacks band, text and owner bar from the inner edge of the board outwards. */
+/** Stacks band, text and owner plate from the inner edge of the board outwards. */
 const DIRECTION: Record<Edge, string> = {
   bottom: 'flex-col',
   top: 'flex-col-reverse',
@@ -82,9 +82,24 @@ export function BoardTile({ tile, property, owner, active }: Props) {
           {mortgaged ? 'Mortgaged' : isOwnable(tile) ? rupees(tile.price) : tile.type === 'TAX' ? `Pay ${rupees(tile.amount)}` : null}
         </span>
       </span>
-      {ownerColor && <span className={`flex-none ${sideways ? 'w-[1.1cqw]' : 'h-[1.1cqw]'}`} style={{ background: ownerColor }} />}
+      {owner && <OwnerPlate owner={owner} sideways={sideways} />}
       {active && <span className="pointer-events-none absolute inset-0 border-[0.6cqw] border-marigold motion-safe:animate-pulse" />}
     </button>
+  );
+}
+
+/** The owner's colour and avatar. On phones it is as deep as the names on the side tiles leave room for. */
+function OwnerPlate({ owner, sideways }: { owner: Player; sideways: boolean }) {
+  return (
+    <span
+      aria-hidden
+      data-owner={owner.id}
+      className={`grid flex-none place-items-center overflow-hidden ${sideways ? 'w-[4cqw] @2xl/board:w-[2.2cqw]' : 'h-[4cqw] @2xl/board:h-[2.2cqw]'}`}
+      style={{ background: PLAYER_HEX[owner.color] }}
+    >
+      {/* The halo keeps an avatar visible on a colour like its own. Emoji sit high on their line, hence the nudge. */}
+      <span className="translate-y-[0.1em] text-[3.2cqw] leading-none drop-shadow-[0_0_0.3cqw_white] @2xl/board:text-[1.9cqw]">{AVATAR_EMOJI[owner.avatar]}</span>
+    </span>
   );
 }
 

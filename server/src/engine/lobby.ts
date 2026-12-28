@@ -3,6 +3,7 @@ import {
   MIN_PLAYERS,
   OWNABLE_TILES,
   PLAYER_COLORS,
+  type Avatar,
   type GameState,
   type Player,
   type PlayerColor,
@@ -46,6 +47,12 @@ function isNameTaken({ players }: EngineState, name: string): boolean {
   return players.some((p) => nameKey(p.name) === key);
 }
 
+/** The avatar asked for if nobody has it, or else the first that is free. There are more avatars than seats. */
+function availableAvatar({ players }: EngineState, wanted: Avatar): Avatar {
+  const isFree = (avatar: Avatar): boolean => !players.some((p) => p.avatar === avatar);
+  return isFree(wanted) ? wanted : (AVATARS.find(isFree) ?? wanted);
+}
+
 type NewPlayer = Pick<Player, 'name' | 'avatar' | 'color'> & { playerId: string };
 
 export function addPlayer(ctx: Ctx, newcomer: NewPlayer): void {
@@ -63,7 +70,7 @@ function seat(ctx: Ctx, newcomer: NewPlayer, isBot: boolean): void {
   state.players.push({
     id: newcomer.playerId,
     name: newcomer.name,
-    avatar: newcomer.avatar,
+    avatar: availableAvatar(state, newcomer.avatar),
     color: newcomer.color,
     isBot,
     isHost: state.players.length === 0,
