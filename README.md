@@ -2,7 +2,7 @@
 
 A real-time, multiplayer web version of the Indian "Business" board game, run by an authoritative Node.js + Socket.io server.
 
-**Status:** Milestone 3 - a complete game in the browser, on desktop and phones, with trading and computer players.
+**Status:** a complete game for 2 to 6 players in the browser, on desktop and phones, with trading, live auctions, computer players, and houses, factories and hotels.
 
 ## Run
 
@@ -37,6 +37,8 @@ npm run test:load  # builds, then loads a local production server up to 500 room
 
 ## Production
 
+[docs/deploy.md](docs/deploy.md) goes through a whole deployment with nginx, systemd and Let's Encrypt, with the game at `/byabsayi/`, and how to update it. The rest of this section applies to any setup.
+
 Run **exactly one** instance: rooms live in the memory of one process. Restarting or updating it ends every game, so pick a quiet moment; the home screen warns players of this.
 
 ```sh
@@ -52,7 +54,7 @@ HOST=127.0.0.1 TRUST_PROXY_HOPS=1 PUBLIC_ORIGIN=https://game.example npm run sta
 
 A service manager should instead set `NODE_ENV=production` and run `node server/dist/index.js` directly, so that its stop signal reaches the server. Shutdown is forced after 10 seconds.
 
-HTTPS comes from a reverse proxy in front. A complete Caddyfile, with certificates and WebSockets handled by Caddy:
+HTTPS comes from a reverse proxy in front, which must pass WebSockets through. With Caddy instead of nginx, a complete Caddyfile, with certificates and WebSockets handled by Caddy:
 
 ```
 game.example {
@@ -61,9 +63,9 @@ game.example {
 }
 ```
 
-**Proxy hops.** Limits are counted per client address, so the server has to know which address is the player's. Set `TRUST_PROXY_HOPS` to the number of proxies that each add an address to `X-Forwarded-For`: 1 for Caddy alone, 2 with a CDN in front of Caddy (which must then be told to trust the CDN, or it discards what the CDN sent). Too low, and all players share one proxy's limits. Too high, and players can invent addresses to escape the limits.
+**Proxy hops.** Limits are counted per client address, so the server has to know which address is the player's. Set `TRUST_PROXY_HOPS` to the number of proxies that each add an address to `X-Forwarded-For`: 1 for nginx or Caddy alone, 2 with a CDN in front of it (Caddy must then be told to trust the CDN, or it discards what the CDN sent). Too low, and all players share one proxy's limits. Too high, and players can invent addresses to escape the limits.
 
-To check it, restart the server, open the game from a phone on mobile data and create a room. The server logs `First connection counted as ...` once per start. That must be the phone's public address (for IPv6, its first four groups), not the proxy's. Then make sure port 3001 cannot be reached from outside, since anyone who skips the proxy can write the header themselves.
+To check it, restart the server, open the game from a phone on mobile data and create a room. The server logs `First connection counted as ...` once per start. That must be the phone's public address (for IPv6, its first four groups), not the proxy's. Then make sure the game's own port cannot be reached from outside, since anyone who skips the proxy can write the header themselves.
 
 Limits, set in `server/src/config.ts`:
 
@@ -77,7 +79,7 @@ Limits, set in `server/src/config.ts`:
 | Waiting for a slow connection | 100 messages, or 1 MB handed to the network, then it is closed |
 | Connection without a seat | closed after 2 minutes |
 
-Refusing a connection still costs the server some work. In the load test one address reconnecting as fast as it can keeps play smooth but uses most of a core, so limit new connections per address in the proxy or firewall as well.
+Refusing a connection still costs the server some work. In the load test one address reconnecting as fast as it can keeps play smooth but uses most of a core, so limit new connections per address in the proxy or firewall as well, as the nginx configuration in the deployment guide does.
 
 ## Building
 
@@ -95,6 +97,12 @@ A player who owns all three cities of a colour, none of them mortgaged, can buil
 - Cities of a colour are built up and sold down evenly, never more than one step apart.
 - The bank has 24 houses, 10 factories and 10 hotels. When it has none of a kind left, nobody can build that kind until one is returned.
 - Selling pays half of what the top building cost. It is always allowed, even when the bank has too few smaller buildings to put back.
+
+## Mortgages
+
+A player short of cash can mortgage a deed for half its price: open **Deeds**, tap the deed, then **Mortgage**. Every building in its colour has to be sold first. A mortgaged deed earns no rent, and nothing can be built in its colour.
+
+To release it, tap **Redeem** on the same card. That costs the mortgage value plus 10%, so a deed mortgaged for ₹1,600 costs ₹1,760. It is possible only on the player's own turn, after moving and before **End turn**.
 
 ## Trading
 
@@ -132,8 +140,13 @@ The host can add bots in the waiting room, one at a time or to fill every seat, 
 - `client/src/game/` - board geometry, animation timeline, and which deed buttons to enable (the server always decides)
 - `client/src/components/` - screens, board, dice and panels
 - `shared/src/rules.ts` - rules the server enforces and the client and bots consult, such as whether a trade or a building is possible
+- `docs/deploy.md` - the deployment guide
 - `e2e/` - the browser tests: `run.ts` works out a seeded game in the engine, then repeats it through the interface; `controls.ts`, `trade.ts`, `bots.ts` and `connection.ts` cover the rest. `load.ts` is the load test
 
 `SIM_GAMES=400 npm test` runs a deeper random-game consistency check. `BOT_GAMES=100 BOT_STATS=1 npx vitest run server/test/bots.test.ts --reporter=verbose` plays more games between bots and prints how they went.
 
 The browser tests need Chrome at `/usr/bin/google-chrome`, or set `CHROME` to its path. `E2E_SHOTS=<folder>` saves screenshots of every screen.
+
+## License
+
+[MIT](LICENSE)
