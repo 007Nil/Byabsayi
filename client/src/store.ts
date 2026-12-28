@@ -54,6 +54,8 @@ interface Store {
   /** The open tab of the side panel or drawer. Null means closed on phones and the default tab on desktop. */
   panel: Panel | null;
   toast: ToastMessage | null;
+  /** Shown on the home screen until the player takes another seat. */
+  homeNotice: string | null;
   muted: boolean;
   openTile: number | null;
   tradeDraft: TradeDraft | null;
@@ -74,6 +76,7 @@ export const useStore = create<Store>(() => ({
   unread: 0,
   panel: null,
   toast: null,
+  homeNotice: null,
   muted: loadMuted(),
   openTile: null,
   tradeDraft: null,

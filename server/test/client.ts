@@ -13,12 +13,18 @@ import { io as connect, type Socket } from 'socket.io-client';
 import { afterEach, expect, vi } from 'vitest';
 import { createApp, type App, type AppOptions } from '../src/app.js';
 import type { Rng } from '../src/engine/types.js';
+import { RawSocket } from './rawSocket.js';
 
 export const FAST = { decisionMs: 5_000, graceMs: 5_000, auctionMs: 300, auctionExtendMs: 100, moveBaseMs: 5, moveStepMs: 0, cardMs: 5 };
 export const WAIT_MS = 3_000;
+const PLENTY = { max: 1_000, windowMs: 60_000 };
+/** Every test client shares one address. */
+export const MANY_ATTEMPTS = { create: PLENTY, join: PLENTY, rejoin: PLENTY };
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
+  // They never answer a polite close, which would hold up the server's.
+  RawSocket.destroyAll();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
@@ -40,7 +46,9 @@ export async function startApp(options: Partial<AppOptions> = {}): Promise<{ app
   const app = createApp({
     corsOrigins: [],
     durations: FAST,
-    rateLimits: { roomAttempts: { max: 1_000, windowMs: 60_000 } },
+    rateLimits: MANY_ATTEMPTS,
+    // Tests play far faster than people do.
+    connectionLimits: { packets: { max: 100_000, windowMs: 10_000 } },
     ...options,
   });
   await new Promise<void>((resolve) => app.http.listen(0, '127.0.0.1', resolve));
@@ -61,8 +69,8 @@ export class Client {
   replaced = 0;
   seat!: SeatCredentials;
 
-  constructor(url: string) {
-    this.socket = connect(url, { transports: ['websocket'], reconnection: false, forceNew: true });
+  constructor(url: string, headers: Record<string, string> = {}) {
+    this.socket = connect(url, { transports: ['websocket'], reconnection: false, forceNew: true, extraHeaders: headers });
     this.socket.onAny((event: string, ...args: unknown[]) => this.pushed.push(JSON.stringify([event, ...args])));
     this.socket.on('game:update', (update) => this.updates.push(update));
     this.socket.on('session:replaced', () => (this.replaced += 1));
@@ -112,8 +120,8 @@ export class Client {
   }
 
   /** Asks for blue, or takes any free colour if a bot has it. */
-  async join(roomCode: string): Promise<this> {
-    const ask = (color: PlayerColor) => this.send('room:join', { name: 'Ravi', avatar: 'kite', color, roomCode });
+  async join(roomCode: string, name = 'Ravi'): Promise<this> {
+    const ask = (color: PlayerColor) => this.send('room:join', { name, avatar: 'kite', color, roomCode });
     let result = await ask('blue');
     if (!result.ok && result.freeColors?.[0]) result = await ask(result.freeColors[0]);
     if (!result.ok) throw new Error(result.message);

@@ -65,6 +65,7 @@ export type RuleErrorCode =
   | 'NOT_HOST'
   | 'NOT_ENOUGH_PLAYERS'
   | 'ROOM_FULL'
+  | 'NAME_TAKEN'
   | 'COLOR_TAKEN'
   | 'GAME_IN_PROGRESS'
   | 'INSUFFICIENT_FUNDS'
@@ -160,9 +161,16 @@ export interface ChatMessage {
   at: number;
 }
 
+/** Why the server closed a room its players had not finished with. */
+export type RoomClosedReason =
+  /** Nobody started the game in time. */
+  'LOBBY_EXPIRED';
+
 export interface ServerToClientEvents {
   'game:update': (update: GameUpdate) => void;
   'chat:message': (message: ChatMessage) => void;
   /** This seat was taken over by a newer connection. */
   'session:replaced': () => void;
+  /** The room is gone, and this connection has no seat any more. */
+  'room:closed': (reason: RoomClosedReason) => void;
 }

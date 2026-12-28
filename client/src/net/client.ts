@@ -5,6 +5,7 @@ import type {
   ClientToServerEvents,
   GameSettings,
   PlayerProfile,
+  RoomClosedReason,
   SeatCredentials,
   ServerToClientEvents,
 } from '@byabsayi/shared';
@@ -15,7 +16,11 @@ import { loadSeat, saveSeat } from './storage';
 const ACK_TIMEOUT_MS = 6_000;
 const RETRY_MS = 4_000;
 
-const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io({ autoConnect: false, reconnectionDelayMax: 3_000 });
+const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io({
+  transports: ['websocket'],
+  autoConnect: false,
+  reconnectionDelayMax: 3_000,
+});
 
 type ResultOf<E extends keyof ClientToServerEvents> =
   Parameters<ClientToServerEvents[E]> extends [...unknown[], Ack<infer T>] ? AckResult<T> : never;
@@ -70,12 +75,27 @@ async function reclaimSeat(): Promise<void> {
 }
 
 socket.on('connect', () => void reclaimSeat());
-socket.on('disconnect', () => {
+/** The server closes connections that go without a seat for too long. True once it has closed the last one. */
+let closedByServer = false;
+
+socket.on('disconnect', (reason) => {
   clearTimeout(retry);
+  closedByServer = reason === 'io server disconnect';
   if (useStore.getState().connection === 'ready') useStore.setState({ connection: 'connecting' });
+  // Socket.io does not reopen those itself. With no seat to return to there is no hurry: the next
+  // Create or Join reconnects.
+  if (closedByServer && useStore.getState().connection === 'connecting') socket.connect();
 });
 socket.on('game:update', applyUpdate);
 socket.on('chat:message', addChat);
+const CLOSED_NOTICES: Record<RoomClosedReason, string> = {
+  LOBBY_EXPIRED: 'Your room was closed because its game did not start in time. Create a new room when everyone is ready.',
+};
+socket.on('room:closed', (reason) => {
+  forgetSeat();
+  // Not a toast: the players may be looking away after such a long wait.
+  useStore.setState({ homeNotice: CLOSED_NOTICES[reason] });
+});
 socket.on('session:replaced', () => {
   // Stop here. Reconnecting on its own would make two tabs evict each other forever.
   useStore.setState({ connection: 'replaced' });
@@ -124,12 +144,16 @@ function connected(): Promise<boolean> {
 
 async function takeSeat(request: () => Promise<AckResult<SeatCredentials>>): Promise<AckResult<SeatCredentials>> {
   if (!(await connected())) return { ok: false, code: 'INTERNAL', message: 'Cannot reach the game server. Try again.' };
-  const result = await request();
+  closedByServer = false;
+  let result = await request();
+  // Closed for idling just as the player pressed the button. The server had not seen the request, or
+  // there would be a seat and it would not have closed the connection.
+  if (!result.ok && closedByServer && (await connected())) result = await request();
   if (result.ok) {
     seat = result.data;
     saveSeat(seat);
     clearInvite();
-    useStore.setState({ connection: 'ready', playerId: seat.playerId });
+    useStore.setState({ connection: 'ready', playerId: seat.playerId, homeNotice: null });
   } else if (result.code === 'INTERNAL') {
     // The server may have given us a seat we never heard about. Drop it, or every retry would be refused.
     socket.disconnect();

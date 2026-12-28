@@ -13,9 +13,11 @@ npm install
 npm run dev        # server on 3001 and client on http://localhost:5173, both reloading
 npm run build      # compile shared and server, and bundle the client
 npm start          # run the built game on http://localhost:3001
+npm run start:prod # the same with NODE_ENV=production; see Production
 npm test           # unit and socket tests
 npm run typecheck
 npm run test:e2e   # builds, then plays full games, trades and bot games in Chrome (several minutes)
+npm run test:load  # builds, then loads a local production server up to 500 rooms (about ten minutes)
 ```
 
 `npm start` serves the client from `client/dist` when it has been built. `GET /health` reports whether the server is up. `npm run dev` does not watch `shared/` for the server; restart it after changing shared code.
@@ -27,8 +29,55 @@ npm run test:e2e   # builds, then plays full games, trades and bot games in Chro
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `3001` | HTTP and WebSocket port |
-| `CORS_ORIGIN` | `http://localhost:5173` | Allowed browser origins, comma-separated. Not needed when the server serves the client |
+| `HOST` | every interface | Address to listen on. Use `127.0.0.1` behind a reverse proxy |
+| `PUBLIC_ORIGIN` | none | Where players open the game, such as `https://game.example`. Named in the content security policy; with `https` it also turns on HSTS |
+| `TRUST_PROXY_HOPS` | `0` | Reverse proxies in front of the server. `0` ignores `X-Forwarded-For` |
+| `CORS_ORIGIN` | `http://localhost:5173`, or none with `NODE_ENV=production` | Other sites whose pages may connect, comma-separated. The page the server itself serves always may |
 | `SERVER_URL` | `http://localhost:3001` | Where the client's development server forwards sockets |
+
+## Production
+
+Run **exactly one** instance: rooms live in the memory of one process. Restarting or updating it ends every game, so pick a quiet moment; the home screen warns players of this.
+
+```sh
+npm ci && npm run build    # needs the development packages
+npm ci --omit=dev          # then drop them; dist/ stays
+```
+
+Run it as an ordinary user, never root, listening only on the machine itself:
+
+```sh
+HOST=127.0.0.1 TRUST_PROXY_HOPS=1 PUBLIC_ORIGIN=https://game.example npm run start:prod
+```
+
+A service manager should instead set `NODE_ENV=production` and run `node server/dist/index.js` directly, so that its stop signal reaches the server. Shutdown is forced after 10 seconds.
+
+HTTPS comes from a reverse proxy in front. A complete Caddyfile, with certificates and WebSockets handled by Caddy:
+
+```
+game.example {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3001
+}
+```
+
+**Proxy hops.** Limits are counted per client address, so the server has to know which address is the player's. Set `TRUST_PROXY_HOPS` to the number of proxies that each add an address to `X-Forwarded-For`: 1 for Caddy alone, 2 with a CDN in front of Caddy (which must then be told to trust the CDN, or it discards what the CDN sent). Too low, and all players share one proxy's limits. Too high, and players can invent addresses to escape the limits.
+
+To check it, restart the server, open the game from a phone on mobile data and create a room. The server logs `First connection counted as ...` once per start. That must be the phone's public address (for IPv6, its first four groups), not the proxy's. Then make sure port 3001 cannot be reached from outside, since anyone who skips the proxy can write the header themselves.
+
+Limits, set in `server/src/config.ts`:
+
+| What | Limit |
+| --- | --- |
+| Rooms | 500, and 10 per address that created them, whether or not the creator is still there; a room that has not started its game within 30 minutes is closed |
+| Room attempts per address | 10 creations, 30 joins and 120 rejoins a minute |
+| Connections | 2,000, and 50 per address (per /64 network for IPv6) |
+| New connections per address | 60 a minute, refused ones included |
+| Messages per connection | 60 in 10 seconds, then it is closed |
+| Waiting for a slow connection | 100 messages, or 1 MB handed to the network, then it is closed |
+| Connection without a seat | closed after 2 minutes |
+
+Refusing a connection still costs the server some work. In the load test one address reconnecting as fast as it can keeps play smooth but uses most of a core, so limit new connections per address in the proxy or firewall as well.
 
 ## Building
 
@@ -68,17 +117,14 @@ The host can add bots in the waiting room, one at a time or to fill every seat, 
 - `server/src/engine/` - the rules as a pure function, `applyAction(state, action, deps)`; no I/O, timers or mutation
 - `server/src/bots/` - what a bot does next, as a pure function of the public state
 - `server/src/rooms/` - seats, the single deadline timer per room, the bots' timer, room lifetimes, and the allowlist that builds public state
-- `server/src/sockets/` - payload validation, rate limits and event handlers
+- `server/src/sockets/` - payload validation, client addresses, origins, connection and rate limits, and event handlers
+- `server/src/text.ts` - cleaning names and chat; `server/src/http.ts` - security headers and error pages
 - `client/src/net/` - the connection: seats, reconnecting, and sending moves
 - `client/src/store.ts` - the latest state from the server, plus what is still being animated
 - `client/src/game/` - board geometry, animation timeline, and which deed buttons to enable (the server always decides)
 - `client/src/components/` - screens, board, dice and panels
 - `shared/src/rules.ts` - rules the server enforces and the client and bots consult, such as whether a trade or a building is possible
-- `e2e/` - the browser tests: `run.ts` works out a seeded game in the engine, then repeats it through the interface; `controls.ts`, `trade.ts` and `bots.ts` cover the rest
-
-Rooms live in memory, so restarting the server ends every game.
-
-Room create/join/rejoin attempts are limited per client address. Behind a reverse proxy all clients share the proxy's address, so raise or replace that limit before deploying that way.
+- `e2e/` - the browser tests: `run.ts` works out a seeded game in the engine, then repeats it through the interface; `controls.ts`, `trade.ts`, `bots.ts` and `connection.ts` cover the rest. `load.ts` is the load test
 
 `SIM_GAMES=400 npm test` runs a deeper random-game consistency check. `BOT_GAMES=100 BOT_STATS=1 npx vitest run server/test/bots.test.ts --reporter=verbose` plays more games between bots and prints how they went.
 

@@ -7,6 +7,7 @@ import {
   type Player,
   type PlayerColor,
 } from '@byabsayi/shared';
+import { nameKey } from '../text.js';
 import { shuffledDeck } from './cards.js';
 import { emit, log, type Ctx } from './context.js';
 import { beginTurn } from './turn.js';
@@ -40,6 +41,11 @@ export function freeColors(state: Pick<GameState, 'players'>): PlayerColor[] {
   return PLAYER_COLORS.filter((color) => !state.players.some((p) => p.color === color));
 }
 
+function isNameTaken({ players }: EngineState, name: string): boolean {
+  const key = nameKey(name);
+  return players.some((p) => nameKey(p.name) === key);
+}
+
 type NewPlayer = Pick<Player, 'name' | 'avatar' | 'color'> & { playerId: string };
 
 export function addPlayer(ctx: Ctx, newcomer: NewPlayer): void {
@@ -50,6 +56,9 @@ function seat(ctx: Ctx, newcomer: NewPlayer, isBot: boolean): void {
   const { state } = ctx;
   if (state.phase !== 'LOBBY') throw new RuleError('GAME_IN_PROGRESS', 'This game has already started.');
   if (state.players.length >= state.settings.maxPlayers) throw new RuleError('ROOM_FULL', 'This room is full.');
+  if (isNameTaken(state, newcomer.name)) {
+    throw new RuleError('NAME_TAKEN', 'Someone in this room already has that name. Choose another.');
+  }
   if (!freeColors(state).includes(newcomer.color)) throw new RuleError('COLOR_TAKEN', 'That colour is taken.');
   state.players.push({
     id: newcomer.playerId,
@@ -85,7 +94,6 @@ function requireHostInLobby(state: EngineState, player: Player): void {
 export function addBot(ctx: Ctx, host: Player, botId: string): void {
   const { state } = ctx;
   requireHostInLobby(state, host);
-  const taken = new Set(state.players.map((p) => p.name.toLowerCase()));
   const pick = <T>(items: readonly T[]): T => {
     const item = items[ctx.rng.int(items.length)];
     if (item === undefined) throw new RuleError('ROOM_FULL', 'This room is full.');
@@ -93,7 +101,7 @@ export function addBot(ctx: Ctx, host: Player, botId: string): void {
   };
   const newcomer = {
     playerId: botId,
-    name: pick(BOT_NAMES.filter((name) => !taken.has(name.toLowerCase()))),
+    name: pick(BOT_NAMES.filter((name) => !isNameTaken(state, name))),
     avatar: pick(AVATARS.filter((avatar) => !state.players.some((p) => p.avatar === avatar))),
     color: pick(freeColors(state)),
   };

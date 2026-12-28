@@ -7,24 +7,48 @@ import { toPublicState } from '../src/rooms/serialize.js';
 import { durations, Game } from './helpers.js';
 
 const settings = { startingCash: 15000, maxPlayers: 4 } as const;
-const manager = (generateCode?: () => string) =>
+const manager = (generateCode?: () => string, maxRoomsPerAddress = 10) =>
   new RoomManager({
-    rng: cryptoRng, botRng: cryptoRng, botTiming: DEFAULT_BOT_TIMING, durations, lifetimes: DEFAULT_LIFETIMES, onUpdate: () => {}, onDelete: () => {},
+    rng: cryptoRng, botRng: cryptoRng, botTiming: DEFAULT_BOT_TIMING, durations, lifetimes: DEFAULT_LIFETIMES, maxRooms: 10, maxRoomsPerAddress, onUpdate: () => {}, onDelete: () => {},
     ...(generateCode ? { generateCode } : {}),
   });
 
 describe('room codes', () => {
   it('use five unambiguous characters', () => {
-    expect(manager().create(settings)?.code).toMatch(new RegExp(`^[${ROOM_CODE_ALPHABET}]{5}$`));
+    expect(manager().create(settings, 'someone')?.code).toMatch(new RegExp(`^[${ROOM_CODE_ALPHABET}]{5}$`));
     expect(ROOM_CODE_ALPHABET).not.toMatch(/[01OIL]/);
   });
 
   it('are retried on collision, giving up eventually', () => {
     const codes = ['AAAAA', 'AAAAA', 'BBBBB'];
     const rooms = manager(() => codes.shift() ?? 'AAAAA');
-    expect(rooms.create(settings)?.code).toBe('AAAAA');
-    expect(rooms.create(settings)?.code).toBe('BBBBB');
-    expect(rooms.create(settings)).toBeNull();
+    expect(rooms.create(settings, 'someone')?.code).toBe('AAAAA');
+    expect(rooms.create(settings, 'someone')?.code).toBe('BBBBB');
+    expect(rooms.create(settings, 'someone')).toBeNull();
+  });
+});
+
+describe('the number of rooms', () => {
+  it('is limited, and a deleted room makes space', () => {
+    const rooms = manager();
+    const codes = Array.from({ length: 10 }, () => rooms.create(settings, 'someone')!.code);
+    expect(rooms.create(settings, 'someone')).toBeNull();
+    rooms.delete(codes[0]!);
+    expect(rooms.create(settings, 'someone')).not.toBeNull();
+    rooms.closeAll();
+  });
+
+  it('is limited per creator too, and deleting a room twice frees one', () => {
+    const rooms = manager(undefined, 2);
+    const codes = ['a', 'a', 'b'].map((creator) => rooms.create(settings, creator)!.code);
+    expect(rooms.create(settings, 'a')).toBeNull();
+    expect([rooms.hasTooManyOpen('a'), rooms.hasTooManyOpen('b')]).toEqual([true, false]);
+    rooms.delete(codes[0]!);
+    rooms.delete(codes[0]!);
+    expect(rooms.create(settings, 'a')).not.toBeNull();
+    expect(rooms.create(settings, 'a')).toBeNull();
+    rooms.closeAll();
+    expect([rooms.size, rooms.creators]).toEqual([0, 0]);
   });
 });
 
@@ -51,10 +75,28 @@ describe('production dice', () => {
 
 describe('environment', () => {
   it('has local defaults, reads overrides and rejects a bad port', () => {
-    expect(readEnv({})).toEqual({ port: 3001, corsOrigins: ['http://localhost:5173'] });
+    expect(readEnv({})).toEqual({
+      port: 3001, host: undefined, corsOrigins: ['http://localhost:5173'], publicOrigin: undefined, trustProxyHops: 0,
+    });
     expect(readEnv({ PORT: '8080', CORS_ORIGIN: 'https://a.test, https://b.test' })).toEqual({
-      port: 8080, corsOrigins: ['https://a.test', 'https://b.test'],
+      port: 8080, host: undefined, corsOrigins: ['https://a.test', 'https://b.test'], publicOrigin: undefined, trustProxyHops: 0,
     });
     expect(() => readEnv({ PORT: 'abc' })).toThrow(/Invalid PORT/);
+  });
+
+  it('reads the address, proxies and public origin, refusing bad ones', () => {
+    expect(readEnv({ HOST: '127.0.0.1', TRUST_PROXY_HOPS: '1', PUBLIC_ORIGIN: 'https://Game.example/' })).toMatchObject({
+      host: '127.0.0.1', trustProxyHops: 1, publicOrigin: 'https://game.example',
+    });
+    expect(readEnv({ HOST: '', TRUST_PROXY_HOPS: '', PUBLIC_ORIGIN: '' })).toMatchObject({ host: undefined, trustProxyHops: 0, publicOrigin: undefined });
+    for (const hops of ['-1', '1.5', 'yes', '11', '1e0']) expect(() => readEnv({ TRUST_PROXY_HOPS: hops }), hops).toThrow(/Invalid TRUST_PROXY_HOPS/);
+    for (const origin of ['game.example', 'ftp://game.example', 'https://game.example/play', 'https://user@game.example']) {
+      expect(() => readEnv({ PUBLIC_ORIGIN: origin }), origin).toThrow(/Invalid PUBLIC_ORIGIN/);
+    }
+  });
+
+  it('allows the development origin only outside production', () => {
+    expect(readEnv({ NODE_ENV: 'production' }).corsOrigins).toEqual([]);
+    expect(readEnv({ NODE_ENV: 'production', CORS_ORIGIN: 'https://a.test' }).corsOrigins).toEqual(['https://a.test']);
   });
 });

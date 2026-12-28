@@ -80,6 +80,10 @@ export class GameRoom {
     return this.#state.phase === 'GAME_OVER';
   }
 
+  get isInLobby(): boolean {
+    return this.#state.phase === 'LOBBY';
+  }
+
   get isEmpty(): boolean {
     return this.#seats.size === 0;
   }
@@ -106,7 +110,14 @@ export class GameRoom {
     const playerToken = randomBytes(TOKEN_BYTES).toString('base64url');
     this.#seats.set(playerId, { token: playerToken, socketId });
     const { name, avatar, color } = profile;
-    const error = this.#dispatch({ type: 'ADD_PLAYER', playerId, name, avatar, color });
+    let error: RuleFailure | null;
+    try {
+      error = this.#dispatch({ type: 'ADD_PLAYER', playerId, name, avatar, color });
+    } catch (failure) {
+      // The player may be in the game already, holding a seat nobody was told about.
+      this.leave(playerId);
+      throw failure;
+    }
     if (error) {
       this.#seats.delete(playerId);
       return { error };
@@ -228,6 +239,6 @@ export class GameRoom {
     const intent = botId === undefined ? null : decide(state, botId, this.#deps.botRng);
     if (!intent) return;
     const error = this.#dispatch(intent);
-    if (error) console.warn(`Room ${this.code}: bot ${intent.type} refused: ${error.code} ${error.message}`);
+    if (error) console.warn(`Room ${this.code}: bot ${intent.type} refused: ${error.code} ${JSON.stringify(error.message)}`);
   }
 }

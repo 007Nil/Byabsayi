@@ -5,6 +5,7 @@ import type {
   ErrorCode,
   GameEvent,
   GameUpdate,
+  RoomClosedReason,
   SeatCredentials,
   ServerToClientEvents,
 } from '@byabsayi/shared';
@@ -15,6 +16,8 @@ import { freeColors } from '../engine/lobby.js';
 import type { PlayerIntent, RuleFailure } from '../engine/types.js';
 import type { GameRoom } from '../rooms/GameRoom.js';
 import type { RoomManager } from '../rooms/RoomManager.js';
+import { SingleTimer } from '../rooms/timers.js';
+import { clientAddress } from './address.js';
 import { RateLimiter } from './rateLimit.js';
 import {
   bidSchema,
@@ -33,6 +36,14 @@ import {
 export interface SocketData {
   /** Set only by the server. The sole source of a connection's identity. */
   seat?: { roomCode: string; playerId: string };
+  /** Takes the seat from this connection, which then has a limited time to get another. */
+  unseat?: () => void;
+}
+
+export interface HandlerOptions {
+  limits: RateLimits;
+  seatlessMs: number;
+  trustProxyHops: number;
 }
 
 export type GameServer = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
@@ -43,6 +54,7 @@ type Reply = { ok: true; data?: unknown } | AckFailure;
 const fail = (code: ErrorCode, message: string): AckFailure => ({ ok: false, code, message });
 const NOT_IN_ROOM = fail('NOT_IN_ROOM', 'You are not in a room.');
 const RATE_LIMITED = fail('RATE_LIMITED', 'Too many attempts. Wait a moment and try again.');
+const TOO_MANY_ROOMS = fail('RATE_LIMITED', 'You have too many rooms open. Close one or try again later.');
 
 function toReply(error: RuleFailure | null): Reply {
   return error ? fail(error.code, error.message) : { ok: true };
@@ -52,12 +64,24 @@ export function gameUpdate(room: GameRoom, events: GameEvent[]): GameUpdate {
   return { serverNow: Date.now(), state: room.publicState, events };
 }
 
-export function registerHandlers(io: GameServer, rooms: RoomManager, limits: RateLimits): void {
-  const roomAttempts = new RateLimiter(limits.roomAttempts);
+export function registerHandlers(io: GameServer, rooms: RoomManager, { limits, seatlessMs, trustProxyHops }: HandlerOptions): void {
+  const creations = new RateLimiter(limits.create);
+  const joins = new RateLimiter(limits.join);
+  const rejoins = new RateLimiter(limits.rejoin);
   const chatMessages = new RateLimiter(limits.chat);
   const tradeProposals = new RateLimiter(limits.tradeProposals);
 
   io.on('connection', (socket) => {
+    const address = clientAddress(socket.request, trustProxyHops);
+    const seatless = new SingleTimer();
+
+    function unseat(): void {
+      delete socket.data.seat;
+      seatless.set(Date.now() + seatlessMs, () => socket.disconnect(true));
+    }
+    socket.data.unseat = unseat;
+    unseat();
+
     /** Validates input, guards against exceptions, and always answers the ack if there is one. */
     function on<Schema extends z.ZodType>(
       event: keyof ClientToServerEvents,
@@ -88,12 +112,13 @@ export function registerHandlers(io: GameServer, rooms: RoomManager, limits: Rat
       const { seat } = socket.data;
       const room = seat && rooms.get(seat.roomCode);
       if (seat && room?.controls(seat.playerId, socket.id)) return { room, playerId: seat.playerId };
-      delete socket.data.seat;
+      if (seat) unseat();
       return null;
     }
 
     function bind(room: GameRoom, playerId: string): void {
       socket.data.seat = { roomCode: room.code, playerId };
+      seatless.clear();
       void socket.join(room.code);
     }
 
@@ -114,29 +139,44 @@ export function registerHandlers(io: GameServer, rooms: RoomManager, limits: Rat
         const failure = fail(joined.error.code, joined.error.message);
         return failure.code === 'COLOR_TAKEN' ? { ...failure, freeColors: freeColors(room.publicState) } : failure;
       }
-      bind(room, joined.playerId);
-      // The join broadcast went out before this socket was in the room, so send it a snapshot.
-      socket.emit('game:update', gameUpdate(room, []));
+      try {
+        bind(room, joined.playerId);
+        // The join broadcast went out before this socket was in the room, so send it a snapshot.
+        socket.emit('game:update', gameUpdate(room, []));
+      } catch (error) {
+        unseat();
+        void socket.leave(room.code);
+        room.leave(joined.playerId);
+        throw error;
+      }
       const data: SeatCredentials = { roomCode: room.code, ...joined };
       return { ok: true, data };
     }
 
     on('room:create', createRoomSchema, (payload) => {
-      if (!roomAttempts.allow(socket.handshake.address)) return RATE_LIMITED;
+      if (!creations.allow(address)) return RATE_LIMITED;
       if (boundSeat()) return fail('ALREADY_IN_ROOM', 'Leave your current room first.');
-      const room = rooms.create(payload.settings);
-      return room ? enterRoom(room, payload) : fail('SERVER_BUSY', 'No room is available. Try again shortly.');
+      if (rooms.hasTooManyOpen(address)) return TOO_MANY_ROOMS;
+      const room = rooms.create(payload.settings, address);
+      if (!room) return fail('SERVER_BUSY', 'No room is available. Try again shortly.');
+      let reply: Reply | undefined;
+      try {
+        reply = enterRoom(room, payload);
+        return reply;
+      } finally {
+        if (!reply?.ok) rooms.delete(room.code);
+      }
     });
 
     on('room:join', joinRoomSchema, (payload) => {
-      if (!roomAttempts.allow(socket.handshake.address)) return RATE_LIMITED;
+      if (!joins.allow(address)) return RATE_LIMITED;
       if (boundSeat()) return fail('ALREADY_IN_ROOM', 'Leave your current room first.');
       const room = rooms.get(payload.roomCode);
       return room ? enterRoom(room, payload) : fail('ROOM_NOT_FOUND', 'No room has that code.');
     });
 
     on('room:rejoin', rejoinRoomSchema, ({ roomCode, playerToken }) => {
-      if (!roomAttempts.allow(socket.handshake.address)) return RATE_LIMITED;
+      if (!rejoins.allow(address)) return RATE_LIMITED;
       const room = rooms.get(roomCode);
       if (!room) return fail('ROOM_NOT_FOUND', 'That room no longer exists.');
       const current = boundSeat();
@@ -155,7 +195,7 @@ export function registerHandlers(io: GameServer, rooms: RoomManager, limits: Rat
     on('room:leave', emptySchema, () => {
       const seat = boundSeat();
       if (!seat) return NOT_IN_ROOM;
-      delete socket.data.seat;
+      unseat();
       void socket.leave(seat.room.code);
       seat.room.leave(seat.playerId);
       return { ok: true };
@@ -185,9 +225,9 @@ export function registerHandlers(io: GameServer, rooms: RoomManager, limits: Rat
       const seat = boundSeat();
       if (!seat) return NOT_IN_ROOM;
       if (!tradeProposals.allow(`${seat.room.code}:${seat.playerId}`)) return RATE_LIMITED;
-      return toReply(seat.room.perform({ type: 'TRADE_PROPOSE', playerId: seat.playerId, ...offer }));
+      return toReply(seat.room.perform({ type: 'TRADE_PROPOSE', ...offer, playerId: seat.playerId }));
     });
-    onIntent('trade:respond', respondTradeSchema, (playerId, answer) => ({ type: 'TRADE_RESPOND', playerId, ...answer }));
+    onIntent('trade:respond', respondTradeSchema, (playerId, answer) => ({ type: 'TRADE_RESPOND', ...answer, playerId }));
     onIntent('trade:cancel', cancelTradeSchema, (playerId, { tradeId }) => ({ type: 'TRADE_CANCEL', playerId, tradeId }));
     onIntent('debt:settle', emptySchema, (playerId) => ({ type: 'SETTLE_DEBT', playerId }));
     onIntent('debt:bankrupt', emptySchema, (playerId) => ({ type: 'DECLARE_BANKRUPTCY', playerId }));
@@ -203,18 +243,31 @@ export function registerHandlers(io: GameServer, rooms: RoomManager, limits: Rat
     });
 
     socket.on('disconnect', () => {
-      chatMessages.forget(socket.id);
-      const seat = boundSeat();
-      seat?.room.disconnect(seat.playerId, socket.id);
+      try {
+        chatMessages.forget(socket.id);
+        const seat = boundSeat();
+        seat?.room.disconnect(seat.playerId, socket.id);
+      } catch (error) {
+        console.error('Handler for disconnect failed', error);
+      } finally {
+        seatless.clear();
+      }
     });
   });
+}
+
+/** Detaches every connection from a room that no longer exists, telling them why if there is a reason. */
+export function releaseRoom(io: GameServer, roomCode: string, reason?: RoomClosedReason): void {
+  if (reason) io.to(roomCode).emit('room:closed', reason);
+  for (const socketId of io.sockets.adapter.rooms.get(roomCode) ?? []) io.sockets.sockets.get(socketId)?.data.unseat?.();
+  io.socketsLeave(roomCode);
 }
 
 /** Tells an older connection that its seat moved to a newer one, and detaches it from the room. */
 function releaseReplaced(io: GameServer, socketId: string, roomCode: string): void {
   const old: GameSocket | undefined = io.sockets.sockets.get(socketId);
   if (!old) return;
-  delete old.data.seat;
+  old.data.unseat?.();
   void old.leave(roomCode);
   old.emit('session:replaced');
 }

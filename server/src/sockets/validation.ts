@@ -12,6 +12,19 @@ import {
   STARTING_CASH_OPTIONS,
 } from '@byabsayi/shared';
 import { z } from 'zod';
+import { cleanText, hasVisibleCharacter, isBlank } from '../text.js';
+
+/**
+ * Text cleaned before use. Cleaning can lengthen it, because some Bengali and Hindi letters have only a
+ * two-character standard form, so what was typed within the limit is accepted.
+ */
+const cleaned = (maxLength: number) =>
+  z.string().transform((typed, context) => {
+    const text = cleanText(typed);
+    if (Math.min(typed.length, text.length) <= maxLength) return text;
+    context.addIssue({ code: 'custom', message: `Use at most ${maxLength} characters.` });
+    return z.NEVER;
+  });
 
 const roomCode = z
   .string()
@@ -20,7 +33,7 @@ const roomCode = z
   .regex(new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`), 'That is not a valid room code');
 
 const profile = {
-  name: z.string().trim().min(1).max(MAX_NAME_LENGTH),
+  name: cleaned(MAX_NAME_LENGTH).refine(hasVisibleCharacter, 'Use at least one letter, number or emoji in your name.'),
   avatar: z.enum(AVATARS),
   color: z.enum(PLAYER_COLORS),
 };
@@ -54,6 +67,6 @@ export const respondTradeSchema = z.object({ tradeId, accept: z.boolean() });
 export const cancelTradeSchema = z.object({ tradeId });
 export const removeBotSchema = z.object({ playerId: seatId });
 
-export const chatSchema = z.object({ text: z.string().trim().min(1).max(MAX_CHAT_LENGTH) });
+export const chatSchema = z.object({ text: cleaned(MAX_CHAT_LENGTH).refine((text) => !isBlank(text), 'Write a message first.') });
 /** Events without a payload. Whatever a client sends anyway is ignored. */
 export const emptySchema = z.unknown();

@@ -75,7 +75,6 @@ const app = createApp({
   rng: seededRng(forecast.seed),
   // Nothing may time out, or the game would leave its script. Only the automatic steps are short.
   durations: { decisionMs: 600_000, graceMs: 600_000, auctionMs: 600_000, moveBaseMs: 50, moveStepMs: 0, cardMs: shots ? 2_500 : 300 },
-  rateLimits: { roomAttempts: { max: 1_000, windowMs: 60_000 } },
 });
 await new Promise<void>((resolve) => app.http.listen(0, '127.0.0.1', resolve));
 const serverPort = (app.http.address() as AddressInfo).port;
@@ -94,14 +93,13 @@ async function openPage(name: string, width: number, height: number, phone: bool
   return page;
 }
 
-/** Pages whose newest connection has finished moving from long polling to a WebSocket. */
+/** Pages whose newest WebSocket is open and in use. */
 const onWebSocket = new Set<Page>();
 
 function watch(page: Page, name: string): void {
   page.on('websocket', (ws) => {
     onWebSocket.delete(page);
-    // The single character 5 is the client's last step of the upgrade.
-    ws.on('framesent', ({ payload }) => void (payload === '5' && onWebSocket.add(page)));
+    ws.on('framereceived', () => void onWebSocket.add(page));
   });
   page.setDefaultTimeout(15_000);
   page.on('pageerror', (error) => consoleErrors.push(`${name}: ${error.stack ?? error.message}`));
@@ -284,7 +282,7 @@ async function checkSeatRecovery(): Promise<void> {
   await second.getByRole('heading', { name: 'Playing in another tab' }).waitFor();
   await second.close();
 
-  // Cut during the upgrade, the server may not notice until its heartbeat, long after this test gives up.
+  // Cut while connecting, the page would show nothing being lost.
   await waitUntil('the phone uses a WebSocket', () => onWebSocket.has(phone));
   await phone.waitForTimeout(200);
   networkDown = true;

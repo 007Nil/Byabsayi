@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { GameRoom } from '../src/rooms/GameRoom.js';
 import { Client, diceScript, FAST, startApp, startedPair, WAIT_MS } from './client.js';
 
 describe('a complete game over sockets', () => {
@@ -139,7 +140,157 @@ describe('rooms', () => {
   });
 });
 
+describe('room limits', () => {
+  it('answers SERVER_BUSY when there are too many rooms', async () => {
+    const { app, url } = await startApp({ maxRooms: 1 });
+    const host = await new Client(url).create();
+    await expect(new Client(url).create()).rejects.toThrow('No room is available');
+    await host.tell('room:leave');
+    await new Client(url).create();
+    expect(app.rooms.size).toBe(1);
+  });
+
+  it('closes a lobby that never starts, telling its players, but not a game', async () => {
+    const { app, url } = await startApp({ lifetimes: { lobbyMs: 300 }, connectionLimits: { seatlessMs: 200 } });
+    const { host: playing } = await startedPair(url);
+    const host = await new Client(url).create();
+    const guest = await new Client(url).join(host.seat.roomCode);
+    const reasons: string[] = [];
+    for (const client of [host, guest]) client.socket.on('room:closed', (reason) => reasons.push(reason));
+    await vi.waitFor(() => expect(reasons).toEqual(['LOBBY_EXPIRED', 'LOBBY_EXPIRED']), { timeout: WAIT_MS });
+    expect(app.rooms.get(host.seat.roomCode)).toBeUndefined();
+    // They may start again on the same connection, but not sit on it.
+    expect(await host.create()).toBe(host);
+    await vi.waitFor(() => expect(guest.socket.connected).toBe(false), { timeout: WAIT_MS });
+    expect(app.rooms.get(playing.seat.roomCode)).toBeDefined();
+    expect(playing.pushed.join()).not.toContain('room:closed');
+  });
+
+  it('allows a number of open rooms per address, counting those the creator has left', async () => {
+    const { app, url } = await startApp({ trustProxyHops: 1, maxRoomsPerAddress: 2 });
+    const from = (address: string) => new Client(url, { 'X-Forwarded-For': address });
+    const first = await from('9.9.9.1').create();
+    const guest = await from('9.9.9.2').join(first.seat.roomCode);
+    await first.tell('room:leave');
+    const second = await from('9.9.9.1').create();
+    await expect(from('9.9.9.1').create()).rejects.toThrow('You have too many rooms open. Close one or try again later.');
+    // Playing in someone else's room does not count against the guest.
+    await guest.tell('room:leave');
+    await guest.create();
+    await from('9.9.9.2').create();
+    await expect(from('9.9.9.2').create()).rejects.toThrow('too many rooms');
+    await from('9.9.9.1').create();
+    expect([app.rooms.size, app.rooms.creators]).toEqual([4, 2]);
+    expect([...first.pushed, ...second.pushed, ...guest.pushed].join()).not.toContain('9.9.9.');
+  });
+
+  it('counts a room no more once it is gone, however it ended', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { app, url } = await startApp({ maxRoomsPerAddress: 1, lifetimes: { idleMs: 60, finishedMs: 60, lobbyMs: 400 } });
+    const gone = () => vi.waitFor(() => expect([app.rooms.size, app.rooms.creators]).toEqual([0, 0]), { timeout: WAIT_MS });
+
+    // Empty.
+    const solo = await new Client(url).create();
+    await solo.tell('room:leave');
+    await gone();
+    // Failed creation.
+    const join = vi.spyOn(GameRoom.prototype, 'join').mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    await expect(solo.create()).rejects.toThrow('Something went wrong');
+    join.mockRestore();
+    await gone();
+    // Idle.
+    (await new Client(url).create()).socket.disconnect();
+    await gone();
+    // Finished.
+    const { guest } = await startedPair(url);
+    await guest.tell('room:leave');
+    await gone();
+    // Never started.
+    await solo.create();
+    await gone();
+    // Shutdown.
+    await solo.create();
+    app.rooms.closeAll();
+    await gone();
+    // Freed once each time, or this would allow a second.
+    await solo.create();
+    await expect(new Client(url).create()).rejects.toThrow('too many rooms');
+  });
+
+  it('leaves no room or seat behind when entering fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { app, url } = await startApp();
+    const host = await new Client(url).create();
+    const profile = { name: 'Ravi', avatar: 'kite', color: 'blue' } as const;
+    const settings = { startingCash: 15000, maxPlayers: 4 } as const;
+    const stranger = new Client(url);
+    const create = () => stranger.send('room:create', { ...profile, settings });
+
+    // Refused by the rules, broken before the player is seated, and broken after.
+    const join = vi.spyOn(GameRoom.prototype, 'join');
+    join.mockReturnValueOnce({ error: { code: 'ROOM_FULL', message: 'Full' } });
+    expect(await create()).toMatchObject({ code: 'ROOM_FULL' });
+    join.mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+    expect(await create()).toMatchObject({ code: 'INTERNAL' });
+    join.mockRestore();
+    const breakNextState = () => vi.spyOn(GameRoom.prototype, 'publicState', 'get').mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+    breakNextState();
+    expect(await create()).toMatchObject({ code: 'INTERNAL' });
+    expect(app.rooms.size).toBe(1);
+
+    breakNextState();
+    expect(await stranger.send('room:join', { ...profile, roomCode: host.seat.roomCode })).toMatchObject({ code: 'INTERNAL' });
+    expect(app.rooms.get(host.seat.roomCode)!.publicState.players).toHaveLength(1);
+    vi.restoreAllMocks();
+    await stranger.join(host.seat.roomCode);
+  });
+
+  it('refuses a name already in the room, with the reason', async () => {
+    const { url } = await startApp();
+    const host = await new Client(url).create();
+    await expect(new Client(url).join(host.seat.roomCode, 'ａsha')).rejects.toThrow('Someone in this room already has that name');
+  });
+});
+
 describe('hostile input', () => {
+  it('cannot act as another player through a payload', async () => {
+    const { dice, rng } = diceScript();
+    const { url } = await startApp({ rng });
+    const { host, guest } = await startedPair(url);
+    dice.push(3, 4);
+    await host.tell('turn:roll');
+    await host.until((s) => s.pending?.type === 'BUY_OR_AUCTION');
+    await host.tell('property:buy');
+    const side = { cash: 0, tileIds: [], jailFreeCards: 0 };
+    const offer = { toId: host.seat.playerId, give: { ...side, cash: 100 }, receive: { ...side, cash: 1 } };
+    expect(await guest.raw('trade:propose', { ...offer, playerId: host.seat.playerId, type: 'FORFEIT' })).toEqual({ ok: true });
+    await guest.until((s) => s.trades.length === 1);
+    const [trade] = guest.state.trades;
+    expect(trade).toMatchObject({ fromId: guest.seat.playerId, toId: host.seat.playerId });
+    // Only the host may accept, whoever the guest claims to be.
+    expect(await guest.raw('trade:respond', { tradeId: trade!.id, accept: true, playerId: host.seat.playerId })).toMatchObject({ ok: false });
+    expect(await host.raw('trade:respond', { tradeId: trade!.id, accept: true, playerId: guest.seat.playerId })).toEqual({ ok: true });
+  });
+
+  it('survives a failure while a player disconnects', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { url } = await startApp();
+    const { host, guest } = await startedPair(url);
+    vi.spyOn(GameRoom.prototype, 'disconnect').mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+    guest.socket.disconnect();
+    await vi.waitFor(() => expect(logged).toHaveBeenCalledOnce());
+    expect(await host.send('chat:send', { text: 'hello' })).toEqual({ ok: true });
+    vi.restoreAllMocks();
+  });
+
   it('is rejected without harming the server', async () => {
     const { url } = await startApp();
     const { host, guest } = await startedPair(url);
@@ -171,7 +322,7 @@ describe('hostile input', () => {
   });
 
   it('is rate limited for chat and room attempts', async () => {
-    const { url } = await startApp({ rateLimits: { chat: { max: 2, windowMs: 60_000 }, roomAttempts: { max: 3, windowMs: 60_000 } } });
+    const { url } = await startApp({ rateLimits: { chat: { max: 2, windowMs: 60_000 }, rejoin: { max: 2, windowMs: 60_000 } } });
     const host = await new Client(url).create();
     expect(await host.send('chat:send', { text: 'one' })).toEqual({ ok: true });
     expect(await host.send('chat:send', { text: 'two' })).toEqual({ ok: true });

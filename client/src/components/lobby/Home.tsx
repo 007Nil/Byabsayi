@@ -14,6 +14,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { AVATAR_EMOJI, PLAYER_HEX, rupees } from '../../game/theme';
 import { createRoom, invitedRoom, joinRoom, resume } from '../../net/client';
 import { loadProfile, loadSeat, saveProfile } from '../../net/storage';
+import { useStore } from '../../store';
 import { Button } from '../ui/Button';
 
 const SEAT_COUNTS = Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => MIN_PLAYERS + i);
@@ -23,6 +24,7 @@ const title = (text: string): string => text.charAt(0).toUpperCase() + text.slic
 export function Home() {
   const [invited] = useState(invitedRoom);
   const [savedSeat] = useState(loadSeat);
+  const homeNotice = useStore((s) => s.homeNotice);
   const [profile, setProfile] = useState<PlayerProfile>(loadProfile);
   const [mode, setMode] = useState<'create' | 'join'>(invited ? 'join' : 'create');
   const [code, setCode] = useState(invited ?? '');
@@ -66,6 +68,12 @@ export function Home() {
           <h1 className="font-display text-4xl leading-none sm:text-5xl font-extrabold text-marigold">Byabsayi</h1>
           <p className="text-soft sm:mt-1 sm:text-lg">The Indian business board game, with friends</p>
         </header>
+
+        {homeNotice && (
+          <p role="status" className="mb-4 rounded-xl border border-marigold bg-raised p-3 font-semibold">
+            {homeNotice}
+          </p>
+        )}
 
         {savedSeat && (
           <section className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-raised p-3">
@@ -172,6 +180,7 @@ export function Home() {
             {busy ? 'Connecting…' : mode === 'create' ? 'Create room' : 'Join room'}
           </Button>
         </form>
+        <p className="mt-3 text-center text-sm text-soft">If the server restarts or is updated, games in progress end.</p>
       </div>
     </main>
   );
