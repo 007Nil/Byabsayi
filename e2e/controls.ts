@@ -94,13 +94,39 @@ try {
   const buying = () => state().pending?.type === 'BUY_OR_AUCTION';
   const managing = () => state().phase === 'MANAGE_PROPERTIES';
 
+  /** Leaves the drawer open on the list, having checked that it also fits the narrowest phone. */
+  const openAvailable = async (page: Page, count: number): Promise<void> => {
+    await click(page, 'Deeds');
+    await click(page, `Available ${count} deeds`);
+    await page.getByRole('heading', { name: `${count} of 25 left` }).waitFor();
+    assert.equal(await page.locator('[data-unsold]').count(), count);
+    const original = page.viewportSize()!;
+    await page.setViewportSize({ width: 320, height: 568 });
+    const overflow = await page.evaluate(() =>
+      [document.documentElement, ...document.querySelectorAll('#drawer, #drawer *')].filter((e) => getComputedStyle(e).overflowX !== 'hidden' && e.scrollWidth > e.clientWidth && getComputedStyle(e).display !== 'inline').map((e) => e.outerHTML.slice(0, 80)),
+    );
+    assert.deepEqual(overflow, [], 'the list must not scroll sideways');
+    await page.setViewportSize(original);
+  };
+
   // Both walk the same route: Asha buys each city, Ravi follows and pays rent.
   const route = [[1, 2], [4, 5], [3, 4], [4, 5], [4, 5], [1, 2]] as const;
   for (const [index, [a, b]] of route.entries()) {
+    if (index === 0) await openAvailable(ravi, 25);
     await roll(asha, a, b);
     await until('Asha can buy', buying);
+    const row = ravi.locator(`[data-unsold="${host().position}"]`);
+    if (index === 0) await row.filter({ hasText: 'Asha is deciding' }).waitFor();
     await click(asha, /^Buy/);
     await until('Asha has bought', managing);
+    if (index === 0) {
+      await row.waitFor({ state: 'detached' });
+      await ravi.getByRole('button', { name: 'Available 24 deeds' }).waitFor();
+      await ravi.locator('[data-unsold="1"]').click();
+      await ravi.getByRole('dialog').getByText('Not sold yet. Land on it to buy it, or win it at auction.').waitFor();
+      await ravi.keyboard.press('Escape');
+      await click(ravi, 'Close drawer');
+    }
     if (index === route.length - 1) break;
     await click(asha, 'End turn');
     await until('it is Ravi\'s turn', () => state().currentPlayerId !== host().id);

@@ -183,8 +183,12 @@ try {
   dice.push(2, 3);
   await click(desk, 'Roll dice');
   await until('Asha is in debt', () => state().pending?.type === 'DEBT_RESOLUTION');
+  // Raising cash needs her own deeds, whichever list she was reading.
+  await click(desk, /^Available/);
+  await desk.locator('[data-unsold]').first().waitFor();
   await click(desk, 'Raise cash');
   await desk.locator('[data-nudged]').waitFor();
+  assert.equal(await desk.getByRole('button', { name: 'My deeds' }).getAttribute('aria-pressed'), 'true');
   assert.ok(await desk.evaluate(() => document.activeElement?.hasAttribute('data-deed')), 'a deed should have the focus');
   await shoot(desk, 'raise-cash-desktop', 100);
 

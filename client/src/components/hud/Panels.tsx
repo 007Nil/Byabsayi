@@ -1,8 +1,10 @@
 import type { GameState, Player } from '@byabsayi/shared';
 import { MessageCircle, ScrollText, Wallet, X, type LucideIcon, Landmark } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { openPanel, useStore, type Panel } from '../../store';
+import { unsoldCount } from '../../game/unsold';
+import { openPanel, useStore, viewDeeds, type Panel } from '../../store';
 import { OfferTray } from '../trade/OfferTray';
+import { AvailableDeeds } from './AvailableDeeds';
 import { Chat } from './Chat';
 import { DeedList } from './DeedList';
 import { LogList } from './LogList';
@@ -26,12 +28,39 @@ function PanelBody({ panel, game, me, onSelectPlayer }: Props & { panel: Panel }
     case 'players':
       return <PlayerList game={game} me={me} onSelect={onSelectPlayer} />;
     case 'deeds':
-      return <DeedList game={game} player={me} isMe />;
+      return <DeedsPanel game={game} me={me} />;
     case 'chat':
       return <Chat players={game.players} />;
     case 'log':
       return <LogList log={game.log} />;
   }
+}
+
+const VIEW_BUTTON =
+  'tabular min-h-11 rounded-lg border-2 border-line px-2 leading-tight font-bold text-soft hover:text-paper aria-pressed:border-marigold aria-pressed:bg-raised aria-pressed:text-paper';
+
+function DeedsPanel({ game, me }: { game: GameState; me: Player }) {
+  const view = useStore((s) => s.deedsView);
+  const unsold = unsoldCount(game);
+  return (
+    <>
+      <div role="group" aria-label="Which deeds" className="grid grid-cols-2 gap-2 px-3 pt-3">
+        <button type="button" aria-pressed={view === 'mine'} onClick={() => viewDeeds('mine')} className={VIEW_BUTTON}>
+          My deeds
+        </button>
+        <button
+          type="button"
+          aria-pressed={view === 'available'}
+          aria-label={`Available ${unsold} ${unsold === 1 ? 'deed' : 'deeds'}`}
+          onClick={() => viewDeeds('available')}
+          className={VIEW_BUTTON}
+        >
+          Available {unsold}
+        </button>
+      </div>
+      {view === 'mine' ? <DeedList game={game} player={me} isMe /> : <AvailableDeeds game={game} me={me} />}
+    </>
+  );
 }
 
 function TabContent({ panel }: { panel: Panel }) {

@@ -75,7 +75,7 @@ function TitleDeed({ tile, game, me }: { tile: OwnableTile; game: GameState; me:
         </div>
       </header>
       <div className="space-y-3 p-4">
-        <p className="flex min-h-8 items-center justify-center gap-2 font-semibold">
+        <p className="flex min-h-8 items-center justify-center gap-2 text-center font-semibold">
           {owner ? (
             <>
               <PlayerToken player={owner} className="size-7 text-base" />
@@ -83,8 +83,10 @@ function TitleDeed({ tile, game, me }: { tile: OwnableTile; game: GameState; me:
               {property?.mortgaged && ', mortgaged'}
               {buildingLevel > 0 && `, ${buildingsText(buildingLevel)}`}
             </>
+          ) : game.phase === 'GAME_OVER' ? (
+            'Not sold'
           ) : (
-            'For sale'
+            'Not sold yet. Land on it to buy it, or win it at auction.'
           )}
         </p>
         {property?.mortgaged && <p className="text-center text-chilli">No rent is due while mortgaged.</p>}

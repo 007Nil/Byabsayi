@@ -108,6 +108,8 @@ The player whose turn it is can trade with anyone once they have moved (**Trade*
 
 Each owned tile has a plate on its outer edge in its owner's colour, with their avatar. No two players in a room have the same avatar: whoever asks for one that is taken gets the first free one.
 
+**Deeds** switches between a player's own deeds and **Available**, the ones nobody has bought yet, with who holds the rest of each group. That list is only for information: a deed is bought by landing on it or by winning its auction.
+
 ## Bots
 
 The host can add bots in the waiting room, one at a time or to fill every seat, so one person can start a game alone. Bots buy, bid, build, trade and get out of debt by the same rules as people, and see only what every player sees. They answer offers within a few seconds and leave their own offers open for 30.

@@ -16,6 +16,9 @@ export type Connection =
 
 export type Panel = 'players' | 'deeds' | 'chat' | 'log';
 
+/** Which deeds the deeds panel lists. */
+export type DeedsView = 'mine' | 'available';
+
 export interface Roll {
   id: number;
   playerId: string | null;
@@ -53,6 +56,7 @@ interface Store {
   unread: number;
   /** The open tab of the side panel or drawer. Null means closed on phones and the default tab on desktop. */
   panel: Panel | null;
+  deedsView: DeedsView;
   toast: ToastMessage | null;
   /** Shown on the home screen until the player takes another seat. */
   homeNotice: string | null;
@@ -75,6 +79,7 @@ export const useStore = create<Store>(() => ({
   chat: [],
   unread: 0,
   panel: null,
+  deedsView: 'mine',
   toast: null,
   homeNotice: null,
   muted: loadMuted(),
@@ -174,6 +179,8 @@ export function addChat(message: ChatMessage): void {
 
 export const openPanel = (panel: Panel | null): void => set((s) => ({ panel, unread: panel === 'chat' ? 0 : s.unread }));
 
+export const viewDeeds = (deedsView: DeedsView): void => set({ deedsView });
+
 export function showToast(text: string, tone: ToastMessage['tone'] = 'error'): void {
   set({ toast: { id: nextId++, text, tone } });
 }
@@ -184,10 +191,10 @@ export const draftTrade = (tradeDraft: TradeDraft | null): void => set({ tradeDr
 const NUDGE_MS = 1_800;
 let nudgeTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** Opens the deeds and draws attention to them, which matters when they are open already. */
+/** Opens the player's own deeds and draws attention to them, which matters when they are open already. */
 export function showDeeds(): void {
   openPanel('deeds');
-  set({ deedsNudged: true });
+  set({ deedsView: 'mine', deedsNudged: true });
   clearTimeout(nudgeTimer);
   nudgeTimer = setTimeout(() => set({ deedsNudged: false }), NUDGE_MS);
 }
@@ -200,7 +207,7 @@ export function toggleMuted(): void {
 
 /** Back to the home screen. */
 export function resetGame(): void {
-  set({ connection: 'idle', playerId: null, game: null, chat: [], unread: 0, panel: null, roll: null, openTile: null, tradeDraft: null });
+  set({ connection: 'idle', playerId: null, game: null, chat: [], unread: 0, panel: null, deedsView: 'mine', roll: null, openTile: null, tradeDraft: null });
   snap();
 }
 

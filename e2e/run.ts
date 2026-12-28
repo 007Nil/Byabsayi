@@ -244,6 +244,20 @@ async function assertNamesClear(): Promise<void> {
   await phone.setViewportSize(original);
 }
 
+/** The list of unsold deeds holds exactly those, and leads back to the player's own. */
+async function checkAvailable(): Promise<void> {
+  const unsold = OWNABLE_TILES.flatMap(({ id }) => (state().properties[id]!.ownerId === null ? [`${id}`] : []));
+  await desk.getByRole('button', { name: `Available ${unsold.length} deeds` }).click();
+  await desk.getByRole('heading', { name: `${unsold.length} of 25 left` }).waitFor();
+  const listed = await desk.locator('[data-unsold]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-unsold')!));
+  assert.deepEqual(listed.sort(), unsold.sort());
+  assert.equal(await desk.locator('[data-deed]').count(), 0);
+  await shoot('available');
+  await desk.getByRole('button', { name: 'My deeds' }).click();
+  await desk.getByRole('list', { name: 'My deeds' }).waitFor();
+  assert.equal(await desk.locator('[data-unsold]').count(), 0);
+}
+
 /** Both screens must agree with the server about every wallet, every token and every owner. */
 async function assertScreensMatch(): Promise<void> {
   const { players, properties } = state();
@@ -355,6 +369,7 @@ async function checkChat(): Promise<void> {
 async function playToTheEnd(): Promise<void> {
   const done = new Set<PlayerIntent['type']>();
   let checkedNames = false;
+  let checkedAvailable = false;
   let recovered = false;
   for (let actions = 0; state().phase !== 'GAME_OVER'; ) {
     const now = state();
@@ -396,6 +411,11 @@ async function playToTheEnd(): Promise<void> {
     if (intent.type === 'END_TURN' && steps === 1) {
       await assertScreensMatch();
       await assertNoSidewaysScroll(phone);
+      const { properties } = state();
+      if (!checkedAvailable && Object.values(properties).filter((p) => p.ownerId !== null).length >= 10) {
+        await checkAvailable();
+        checkedAvailable = true;
+      }
       if (actions > forecast.actions * 0.6) {
         await shoot('mid-game');
         if (!checkedNames) await assertNamesClear();
@@ -404,6 +424,7 @@ async function playToTheEnd(): Promise<void> {
     }
     assert.ok(actions <= forecast.actions, 'the game left its script');
   }
+  assert.ok(checkedAvailable, 'the unsold deeds were never checked');
   assert.ok(checkedNames, 'the names on the board were never checked');
   for (const type of NEEDED) assert.ok(done.has(type), `${type} never happened`);
 }
