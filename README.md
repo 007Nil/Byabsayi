@@ -24,16 +24,16 @@ npm run test:load  # builds, then loads a local production server up to 500 room
 
 **Trying two players on one computer:** tabs in the same browser share one seat, so a second tab takes over from the first. Use a private window or another browser for the second player.
 
-**Playing from a phone on the same network:** run `npm run build && npm start` and open `http://<this computer's address>:3001` on every device. Open it by that address on the host too, so the invitation link works for the others.
+**Playing from a phone on the same network:** run `npm run build && HOST=0.0.0.0 npm start` and open `http://<this computer's address>:3001` on every device. Open it by that address on the host too, so the invitation link works for the others.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `3001` | HTTP and WebSocket port |
-| `HOST` | every interface | Address to listen on. Use `127.0.0.1` behind a reverse proxy |
+| `HOST` | `127.0.0.1` | Address to listen on. Only this machine can connect by default, which is right behind a reverse proxy. `0.0.0.0` lets the local network in |
 | `PUBLIC_ORIGIN` | none | Where players open the game, such as `https://game.example`. Named in the content security policy; with `https` it also turns on HSTS |
 | `TRUST_PROXY_HOPS` | `0` | Reverse proxies in front of the server. `0` ignores `X-Forwarded-For` |
 | `CORS_ORIGIN` | `http://localhost:5173`, or none with `NODE_ENV=production` | Other sites whose pages may connect, comma-separated. The page the server itself serves always may |
-| `SERVER_URL` | `http://localhost:3001` | Where the client's development server forwards sockets |
+| `SERVER_URL` | `http://127.0.0.1:3001` | Where the client's development server forwards sockets |
 
 ## Production
 

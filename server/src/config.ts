@@ -76,8 +76,8 @@ export const DEFAULT_CONNECTION_LIMITS: ConnectionLimits = {
 
 export interface EnvConfig {
   port: number;
-  /** Address to listen on. Undefined means every interface. */
-  host: string | undefined;
+  /** Address to listen on. Only this machine unless HOST says otherwise. */
+  host: string;
   corsOrigins: string[];
   /** Where players open the game, such as https://game.example. */
   publicOrigin: string | undefined;
@@ -109,7 +109,7 @@ export function readEnv(env: NodeJS.ProcessEnv): EnvConfig {
     .filter(Boolean);
   return {
     port,
-    host: env.HOST?.trim() || undefined,
+    host: env.HOST?.trim() || '127.0.0.1',
     corsOrigins,
     publicOrigin: readPublicOrigin(env.PUBLIC_ORIGIN?.trim()),
     trustProxyHops: Number(hops),

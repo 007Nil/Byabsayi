@@ -76,10 +76,10 @@ describe('production dice', () => {
 describe('environment', () => {
   it('has local defaults, reads overrides and rejects a bad port', () => {
     expect(readEnv({})).toEqual({
-      port: 3001, host: undefined, corsOrigins: ['http://localhost:5173'], publicOrigin: undefined, trustProxyHops: 0,
+      port: 3001, host: '127.0.0.1', corsOrigins: ['http://localhost:5173'], publicOrigin: undefined, trustProxyHops: 0,
     });
     expect(readEnv({ PORT: '8080', CORS_ORIGIN: 'https://a.test, https://b.test' })).toEqual({
-      port: 8080, host: undefined, corsOrigins: ['https://a.test', 'https://b.test'], publicOrigin: undefined, trustProxyHops: 0,
+      port: 8080, host: '127.0.0.1', corsOrigins: ['https://a.test', 'https://b.test'], publicOrigin: undefined, trustProxyHops: 0,
     });
     expect(() => readEnv({ PORT: 'abc' })).toThrow(/Invalid PORT/);
   });
@@ -88,7 +88,7 @@ describe('environment', () => {
     expect(readEnv({ HOST: '127.0.0.1', TRUST_PROXY_HOPS: '1', PUBLIC_ORIGIN: 'https://Game.example/' })).toMatchObject({
       host: '127.0.0.1', trustProxyHops: 1, publicOrigin: 'https://game.example',
     });
-    expect(readEnv({ HOST: '', TRUST_PROXY_HOPS: '', PUBLIC_ORIGIN: '' })).toMatchObject({ host: undefined, trustProxyHops: 0, publicOrigin: undefined });
+    expect(readEnv({ HOST: '', TRUST_PROXY_HOPS: '', PUBLIC_ORIGIN: '' })).toMatchObject({ host: '127.0.0.1', trustProxyHops: 0, publicOrigin: undefined });
     for (const hops of ['-1', '1.5', 'yes', '11', '1e0']) expect(() => readEnv({ TRUST_PROXY_HOPS: hops }), hops).toThrow(/Invalid TRUST_PROXY_HOPS/);
     for (const origin of ['game.example', 'ftp://game.example', 'https://game.example/play', 'https://user@game.example']) {
       expect(() => readEnv({ PUBLIC_ORIGIN: origin }), origin).toThrow(/Invalid PUBLIC_ORIGIN/);

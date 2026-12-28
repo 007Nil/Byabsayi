@@ -22,7 +22,7 @@ app.http.once('upgrade', (req) => {
   console.log(`First connection counted as ${clientAddress(req, trustProxyHops)}, with ${trustProxyHops} trusted proxies`);
 });
 app.http.listen(port, host, () => {
-  console.log(`Byabsayi server listening on ${host ?? 'every interface'}, port ${port}`);
+  console.log(`Byabsayi server listening on ${host}, port ${port}`);
   if (hasClient) console.log(`Play at ${publicOrigin ?? `http://localhost:${port}`}`);
 });
 
