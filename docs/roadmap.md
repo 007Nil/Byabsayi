@@ -16,7 +16,7 @@ What to build next, in order. Tick items off as they are finished.
   - [x] The name limit counts visible letters, so vowel signs in Indian scripts are not counted separately
 - [x] **3. Automatic checks on GitHub** (small). Type checks, unit tests and a build on every push. Checks only: deploying stays manual.
 - [x] **4. Games survive restarts** (medium). Unfinished games are kept in a private file on the server and restored at start. A crash may lose up to about 30 seconds of play.
-- [x] **5. Safer deploy script** (small to medium, after 4). Builds before stopping the game, checks its health, and goes back to the previous version on failure. Tried on a stand-in only: the first real deploy is still to come.
+- [x] **5. Safer deploy script** (small to medium, after 4). Builds before stopping the game, checks its health, and goes back to the previous version on failure. It has put a new version live on the real server, with a game going on. Going back by itself has only been tried on a stand-in.
 - [x] **6. Play again** (small to medium). The host takes the same group back to the lobby, with the same room code.
 
 ## Second batch
