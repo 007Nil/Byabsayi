@@ -1,6 +1,8 @@
+import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import type { App } from '../src/app.js';
 import { DEFAULT_CONNECTION_LIMITS, type ConnectionLimits } from '../src/config.js';
+import { guardConnection } from '../src/sockets/connections.js';
 import { Client, MANY_ATTEMPTS, startApp, startedPair, WAIT_MS } from './client.js';
 import { RawSocket } from './rawSocket.js';
 
@@ -228,7 +230,21 @@ describe('a connection that stops reading', () => {
       await vi.waitFor(() => expect(app.connections.total).toBe(1));
       expect(await host.send('chat:send', { text: 'still here' })).toEqual({ ok: true });
     }
-    return { slow, isGone, update, expectOnlySlowGone };
+    /** Reads this much and stops again. Counts bytes, not time, because a busy machine may read nothing in a few milliseconds. */
+    async function readSome(bytes: number): Promise<void> {
+      let left = bytes;
+      const enough = new Promise<void>((resolve) => {
+        slow.tcp.on('data', function onData(chunk: Buffer) {
+          left -= chunk.length;
+          if (left > 0) return;
+          slow.tcp.off('data', onData).pause();
+          resolve();
+        });
+      });
+      slow.tcp.resume();
+      await Promise.race([enough, slow.closed]);
+    }
+    return { isGone, update, readSome, expectOnlySlowGone };
   }
 
   it('is closed when too many packets wait for it, while the room plays on', async () => {
@@ -238,15 +254,43 @@ describe('a connection that stops reading', () => {
   }, 40_000);
 
   it('is closed when it reads just enough for a large batch to be handed to TCP', async () => {
-    const { slow, isGone, update, expectOnlySlowGone } = await tableWithSlowReader({ backlogPackets: 1e9, backlogBytes: 1024 * 1024 });
-    await update(3_000);
-    expect(isGone()).toBe(false);
-    slow.tcp.resume();
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    slow.tcp.pause();
-    await update(3_000);
+    const { isGone, update, readSome, expectOnlySlowGone } = await tableWithSlowReader({ backlogPackets: 1e9, backlogBytes: 1024 * 1024 });
+    // Each round sends megabytes more than it reads. What waits is handed to TCP once the batch before it is through, which may
+    // take any number of reads, or none. Only the byte limit can close this connection: a ping times out after 45 seconds.
+    for (let round = 0; round < 10 && !isGone(); round++) {
+      await update(300);
+      await readSome(1024 * 1024);
+    }
     await expectOnlySlowGone();
   }, 40_000);
+});
+
+describe('the limits on what waits for a connection', () => {
+  const limits: ConnectionLimits = { ...DEFAULT_CONNECTION_LIMITS, backlogPackets: 3, backlogBytes: 1_000 };
+
+  /** Whether a connection with this much waiting is dropped when the given event reaches it. */
+  async function isDropped(event: 'packet' | 'packetCreate', packets: number, bytes: number): Promise<boolean> {
+    const close = vi.fn();
+    const destroy = vi.fn();
+    const connection = Object.assign(new EventEmitter(), {
+      writeBuffer: Array.from({ length: packets }),
+      request: { socket: { writableLength: bytes, destroy } },
+      close,
+    });
+    guardConnection(connection as unknown as Parameters<typeof guardConnection>[0], limits);
+    connection.emit(event);
+    // Sending drops on the next tick.
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(destroy).toHaveBeenCalledTimes(close.mock.calls.length);
+    return close.mock.calls.length > 0;
+  }
+
+  it.each(['packet', 'packetCreate'] as const)('allow exactly the limit and no more, on %s', async (event) => {
+    expect(await isDropped(event, 0, 1_000)).toBe(false);
+    expect(await isDropped(event, 0, 1_001)).toBe(true);
+    expect(await isDropped(event, 3, 0)).toBe(false);
+    expect(await isDropped(event, 4, 0)).toBe(true);
+  });
 });
 
 describe('the origin of a connection', () => {
