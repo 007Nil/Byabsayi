@@ -56,6 +56,7 @@ export interface EngineDeps {
 /** Actions a player may request over a socket. */
 export type PlayerIntent = { playerId: string } & (
   | { type: 'START' }
+  | { type: 'REMATCH' }
   | { type: 'ROLL' }
   | { type: 'END_TURN' }
   | { type: 'JAIL_PAY' }

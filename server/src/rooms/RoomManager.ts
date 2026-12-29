@@ -1,7 +1,9 @@
 import { randomInt } from 'node:crypto';
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, type GameEvent, type GameSettings, type RoomClosedReason } from '@byabsayi/shared';
-import type { Durations, Rng } from '../engine/types.js';
-import { GameRoom, type BotTiming } from './GameRoom.js';
+import { createGame } from '../engine/lobby.js';
+import type { Durations, EngineState, Rng } from '../engine/types.js';
+import { GameRoom, type BotTiming, type RoomDeps } from './GameRoom.js';
+import type { SavedRoom } from './savedState.js';
 import { SingleTimer } from './timers.js';
 
 export interface RoomLifetimes {
@@ -35,7 +37,7 @@ interface Entry {
   creator: string;
   expiry: SingleTimer;
   expiryReason: 'idle' | 'finished' | null;
-  /** Runs until the game starts. */
+  /** Runs while the room is in the lobby. */
   lobby: SingleTimer;
 }
 
@@ -77,8 +79,33 @@ export class RoomManager {
     if (this.#rooms.size >= this.#deps.maxRooms || this.hasTooManyOpen(creator)) return null;
     const code = this.#unusedCode();
     if (code === null) return null;
-    const { rng, botRng, durations, botTiming, lifetimes, onUpdate } = this.#deps;
-    const room = new GameRoom(code, settings, {
+    return this.#open(createGame({ roomCode: code, settings }), creator).room;
+  }
+
+  /** Every room as it stands, for the save file. */
+  save(): SavedRoom[] {
+    return [...this.#rooms.values()].map(({ room, creator }) => ({ creator, ...room.saved }));
+  }
+
+  /**
+   * Opens a saved room again, even if there are more than the limits now allow. All its players count as
+   * away, and what was left of its lifetime starts over.
+   */
+  restore({ state, tokens, creator }: SavedRoom, savedAt: number): void {
+    const code = state.roomCode;
+    if (this.#rooms.has(code)) throw new Error(`Room ${code} exists already`);
+    try {
+      this.#open(state, creator, tokens).room.resume(savedAt);
+      this.#reviewLifetime(code);
+    } catch (error) {
+      this.delete(code);
+      throw error;
+    }
+  }
+
+  #open(state: EngineState, creator: string, tokens?: Record<string, string>): Entry {
+    const { rng, botRng, durations, botTiming, onUpdate } = this.#deps;
+    const deps: RoomDeps = {
       rng,
       botRng,
       durations,
@@ -87,12 +114,12 @@ export class RoomManager {
         onUpdate(updated, events);
         this.#reviewLifetime(updated.code);
       },
-    });
-    const lobby = new SingleTimer();
-    lobby.set(Date.now() + lifetimes.lobbyMs, () => this.delete(code, 'LOBBY_EXPIRED'));
-    this.#rooms.set(code, { room, creator, expiry: new SingleTimer(), expiryReason: null, lobby });
+    };
+    const entry: Entry = { room: new GameRoom(state, deps, tokens), creator, expiry: new SingleTimer(), expiryReason: null, lobby: new SingleTimer() };
+    this.#rooms.set(state.roomCode, entry);
     this.#byCreator.set(creator, (this.#byCreator.get(creator) ?? 0) + 1);
-    return room;
+    this.#reviewLobby(entry);
+    return entry;
   }
 
   delete(code: string, reason?: RoomClosedReason): void {
@@ -125,12 +152,18 @@ export class RoomManager {
     return null;
   }
 
+  /** Counts down from when the room entered the lobby, whatever happens there. */
+  #reviewLobby({ room, lobby }: Entry): void {
+    if (!room.isInLobby) return lobby.clear();
+    if (!lobby.isSet) lobby.set(Date.now() + this.#deps.lifetimes.lobbyMs, () => this.delete(room.code, 'LOBBY_EXPIRED'));
+  }
+
   #reviewLifetime(code: string): void {
     const entry = this.#rooms.get(code);
     if (!entry) return;
     const { room, expiry } = entry;
     if (room.isEmpty) return this.delete(code);
-    if (!room.isInLobby) entry.lobby.clear();
+    this.#reviewLobby(entry);
 
     const reason = room.isFinished ? 'finished' : room.hasConnectedHuman ? null : 'idle';
     // Keep the running countdown when the reason is unchanged.

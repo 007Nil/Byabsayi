@@ -44,6 +44,8 @@ export interface HandlerOptions {
   limits: RateLimits;
   seatlessMs: number;
   trustProxyHops: number;
+  /** Which build of the web client this server serves, if any. */
+  buildId: string | null;
 }
 
 export type GameServer = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
@@ -54,7 +56,7 @@ type Reply = { ok: true; data?: unknown } | AckFailure;
 const fail = (code: ErrorCode, message: string): AckFailure => ({ ok: false, code, message });
 const NOT_IN_ROOM = fail('NOT_IN_ROOM', 'You are not in a room.');
 const RATE_LIMITED = fail('RATE_LIMITED', 'Too many attempts. Wait a moment and try again.');
-const TOO_MANY_ROOMS = fail('RATE_LIMITED', 'You have too many rooms open. Close one or try again later.');
+const TOO_MANY_ROOMS = fail('RATE_LIMITED', 'Too many rooms are open from your network. Close one, or try again later.');
 
 function toReply(error: RuleFailure | null): Reply {
   return error ? fail(error.code, error.message) : { ok: true };
@@ -64,7 +66,7 @@ export function gameUpdate(room: GameRoom, events: GameEvent[]): GameUpdate {
   return { serverNow: Date.now(), state: room.publicState, events };
 }
 
-export function registerHandlers(io: GameServer, rooms: RoomManager, { limits, seatlessMs, trustProxyHops }: HandlerOptions): void {
+export function registerHandlers(io: GameServer, rooms: RoomManager, { limits, seatlessMs, trustProxyHops, buildId }: HandlerOptions): void {
   const creations = new RateLimiter(limits.create);
   const joins = new RateLimiter(limits.join);
   const rejoins = new RateLimiter(limits.rejoin);
@@ -81,6 +83,7 @@ export function registerHandlers(io: GameServer, rooms: RoomManager, { limits, s
     }
     socket.data.unseat = unseat;
     unseat();
+    if (buildId !== null) socket.emit('server:build', buildId);
 
     /** Validates input, guards against exceptions, and always answers the ack if there is one. */
     function on<Schema extends z.ZodType>(
@@ -158,7 +161,7 @@ export function registerHandlers(io: GameServer, rooms: RoomManager, { limits, s
       if (boundSeat()) return fail('ALREADY_IN_ROOM', 'Leave your current room first.');
       if (rooms.hasTooManyOpen(address)) return TOO_MANY_ROOMS;
       const room = rooms.create(payload.settings, address);
-      if (!room) return fail('SERVER_BUSY', 'No room is available. Try again shortly.');
+      if (!room) return fail('SERVER_BUSY', 'Every room is in use right now. Try again in a few minutes.');
       let reply: Reply | undefined;
       try {
         reply = enterRoom(room, payload);
@@ -208,6 +211,7 @@ export function registerHandlers(io: GameServer, rooms: RoomManager, { limits, s
     onIntent('room:removeBot', removeBotSchema, (playerId, bot) => ({ type: 'REMOVE_BOT', playerId, botId: bot.playerId }));
 
     onIntent('room:start', emptySchema, (playerId) => ({ type: 'START', playerId }));
+    onIntent('room:rematch', emptySchema, (playerId) => ({ type: 'REMATCH', playerId }));
     onIntent('turn:roll', emptySchema, (playerId) => ({ type: 'ROLL', playerId }));
     onIntent('turn:end', emptySchema, (playerId) => ({ type: 'END_TURN', playerId }));
     onIntent('jail:pay', emptySchema, (playerId) => ({ type: 'JAIL_PAY', playerId }));

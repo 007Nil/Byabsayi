@@ -8,10 +8,10 @@ import { clientAddress } from './sockets/address.js';
 
 const SHUTDOWN_LIMIT_MS = 10_000;
 
-const { port, host, corsOrigins, publicOrigin, trustProxyHops } = readEnv(process.env);
+const { port, host, corsOrigins, publicOrigin, trustProxyHops, maxRooms, saveFile } = readEnv(process.env);
 const clientDir = fileURLToPath(new URL('../../client/dist', import.meta.url));
 const hasClient = existsSync(join(clientDir, 'index.html'));
-const app = createApp({ corsOrigins, publicOrigin, trustProxyHops, ...(hasClient ? { clientDir } : {}) });
+const app = createApp({ corsOrigins, publicOrigin, trustProxyHops, maxRooms, saveFile, ...(hasClient ? { clientDir } : {}) });
 
 app.http.on('error', (error) => {
   console.error('Server failed', error);

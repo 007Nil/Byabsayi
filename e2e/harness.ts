@@ -6,10 +6,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { GameState } from '@byabsayi/shared';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
-import { createApp, type AppOptions } from '../server/src/app.js';
+import { createApp, type App, type AppOptions } from '../server/src/app.js';
 import { shuffledDeck } from '../server/src/engine/cards.js';
 import type { Rng } from '../server/src/engine/types.js';
 
+export const CLIENT_DIR = fileURLToPath(new URL('../client/dist', import.meta.url));
 export const DESKTOP: BrowserContextOptions = { viewport: { width: 1440, height: 900 } };
 export const PHONE: BrowserContextOptions = { viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 
@@ -30,9 +31,14 @@ export function scriptedRng(firstChance: string): { dice: number[]; rng: Rng } {
 }
 
 export async function startGame(options: Partial<AppOptions>, shotsName: string) {
-  const app = createApp({ corsOrigins: [], clientDir: fileURLToPath(new URL('../client/dist', import.meta.url)), ...options });
-  await new Promise<void>((resolve) => app.http.listen(0, '127.0.0.1', resolve));
-  const url = `http://127.0.0.1:${(app.http.address() as AddressInfo).port}`;
+  const listen = async (settings: Partial<AppOptions>, port: number): Promise<App> => {
+    const started = createApp({ corsOrigins: [], clientDir: CLIENT_DIR, ...settings });
+    await new Promise<void>((resolve) => started.http.listen(port, '127.0.0.1', resolve));
+    return started;
+  };
+  let app = await listen(options, 0);
+  const { port } = app.http.address() as AddressInfo;
+  const url = `http://127.0.0.1:${port}`;
   const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', headless: true });
   const errors: string[] = [];
   const pages: Page[] = [];
@@ -42,11 +48,22 @@ export async function startGame(options: Partial<AppOptions>, shotsName: string)
   const state = (): GameState => app.rooms.get(code)!.publicState;
 
   return {
-    app,
+    /** The server as it is now. Replaced by `restart`. */
+    get app(): App {
+      return app;
+    },
     url,
     errors,
     state,
     setCode: (roomCode: string): void => void (code = roomCode),
+
+    /** Shuts the server down as its stop signal does, and starts another at the same address some time later. */
+    async restart(changes: Partial<AppOptions> = {}, downMs = 500, whileDown = (): void => {}): Promise<void> {
+      await app.close();
+      whileDown();
+      await new Promise((resolve) => setTimeout(resolve, downMs));
+      app = await listen({ ...options, ...changes }, port);
+    },
 
     async openPage(settings: BrowserContextOptions): Promise<Page> {
       const page = await (await browser.newContext(settings)).newPage();

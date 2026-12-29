@@ -50,6 +50,14 @@ describe('names', () => {
     // Bengali RRA is two characters in its standard form.
     expect(nameOf('\u09DC'.repeat(20))).toBe('\u09A1\u09BC'.repeat(20));
   });
+
+  it('are measured in visible letters, up to a number of characters', () => {
+    expect(nameOf('কি'.repeat(20))).toBe('কি'.repeat(20));
+    expect(nameOf('কি'.repeat(21))).toBeNull();
+    expect(parse('কি'.repeat(21)).error?.issues[0]?.message).toBe('Use at most 20 characters.');
+    expect(nameOf('👨‍👩‍👧‍👦'.repeat(9))).toBe('👨‍👩‍👧‍👦'.repeat(9));
+    expect(nameOf('👨‍👩‍👧‍👦'.repeat(10))).toBeNull();
+  });
 });
 
 describe('chat', () => {

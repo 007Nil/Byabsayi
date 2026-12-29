@@ -10,7 +10,13 @@ import type { EngineState } from './types.js';
 export function deriveDeadline(state: EngineState): Deadline | null {
   const make = (kind: DeadlineKind, at: number): Deadline => ({ id: `${state.secret.stepSeq}:${at}`, kind, at });
 
-  if (state.phase === 'GAME_OVER' || state.secret.pausedAt !== null) return null;
+  if (state.secret.pausedAt !== null) return null;
+  if (state.phase === 'GAME_OVER') {
+    // Only the host can start the next game, so the others must not wait for one who is gone.
+    const hostGraceEnds = state.players.find((p) => p.isHost)?.graceEndsAt ?? null;
+    const canPass = state.players.some((p) => !p.isBot && !p.isHost && p.connected);
+    return hostGraceEnds !== null && canPass ? make('LOBBY_GRACE', hostGraceEnds) : null;
+  }
   if (state.phase === 'LOBBY') {
     const graceEnds = state.players.flatMap((p) => (p.graceEndsAt === null ? [] : [p.graceEndsAt]));
     return graceEnds.length > 0 ? make('LOBBY_GRACE', Math.min(...graceEnds)) : null;

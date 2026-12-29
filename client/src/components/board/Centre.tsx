@@ -31,7 +31,7 @@ export function Centre({ game, me }: { game: GameState; me: Player }) {
   if (game.phase === 'GAME_OVER') {
     return (
       <Layout>
-        <GameOverPanel game={game} />
+        <GameOverPanel game={game} me={me} />
       </Layout>
     );
   }

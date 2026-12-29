@@ -1,6 +1,8 @@
 import {
   AVATARS,
+  isNameTooLong,
   MAX_NAME_LENGTH,
+  MAX_NAME_UNITS,
   MAX_PLAYERS,
   MIN_PLAYERS,
   PLAYER_COLORS,
@@ -10,14 +12,17 @@ import {
   type PlayerProfile,
   type StartingCash,
 } from '@byabsayi/shared';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AVATAR_EMOJI, PLAYER_HEX, rupees } from '../../game/theme';
 import { createRoom, invitedRoom, joinRoom, resume } from '../../net/client';
 import { loadProfile, loadSeat, saveProfile } from '../../net/storage';
 import { useStore } from '../../store';
+import { HowToPlay } from '../help/HowToPlay';
 import { Button } from '../ui/Button';
 
 const SEAT_COUNTS = Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => MIN_PLAYERS + i);
+
+const NAME_TOO_LONG = `Use at most ${MAX_NAME_LENGTH} letters in your name.`;
 
 const title = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1).replace('-', ' ');
 
@@ -34,6 +39,12 @@ export function Home() {
   const [freeColors, setFreeColors] = useState<PlayerColor[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
+  const errorBox = useRef<HTMLParagraphElement>(null);
+  // On a phone on its side the reason would otherwise appear below the screen.
+  useEffect(() => {
+    errorBox.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
 
   const update = (change: Partial<PlayerProfile>): void => setProfile((p) => ({ ...p, ...change }));
   const colorTaken = (color: PlayerColor): boolean => mode === 'join' && freeColors !== null && !freeColors.includes(color);
@@ -43,6 +54,7 @@ export function Home() {
     if (busy) return;
     const cleaned = { ...profile, name: profile.name.trim() };
     if (!cleaned.name) return setError('Enter your name first.');
+    if (isNameTooLong(cleaned.name)) return setError(NAME_TOO_LONG);
     if (mode === 'join' && code.length !== ROOM_CODE_LENGTH) return setError(`A room code has ${ROOM_CODE_LENGTH} characters.`);
     saveProfile(cleaned);
     setError(null);
@@ -64,10 +76,15 @@ export function Home() {
   return (
     <main className="jaali min-h-dvh px-4 py-3 sm:py-10">
       <div className="mx-auto max-w-md">
-        <header className="mb-3 text-center sm:mb-5">
+        <header className="relative mb-3 text-center sm:mb-5">
           <h1 className="font-display text-4xl leading-none sm:text-5xl font-extrabold text-marigold">Byabsayi</h1>
           <p className="text-soft sm:mt-1 sm:text-lg">The Indian business board game, with friends</p>
+          {/* Beside the title, where it takes no height from the form. */}
+          <Button className="absolute -top-2 right-0 max-w-17 px-2! text-sm sm:top-0 sm:max-w-none" onClick={() => setReading(true)}>
+            How to play
+          </Button>
         </header>
+        {reading && <HowToPlay onClose={() => setReading(false)} />}
 
         {homeNotice && (
           <p role="status" className="mb-4 rounded-xl border border-marigold bg-raised p-3 font-semibold">
@@ -87,10 +104,14 @@ export function Home() {
         <form onSubmit={(event) => void submit(event)} noValidate className="space-y-2.5 rounded-2xl bg-ground/90 p-3 sm:space-y-4 shadow-xl sm:p-6">
           <label className="block">
             <span className="font-bold">Your name</span>
+            {/* Cutting the text short instead would disturb keyboards that compose letters from several keys. */}
+            <span role="status" className="float-right text-sm leading-6 text-marigold">
+              {isNameTooLong(profile.name.trim()) && `At most ${MAX_NAME_LENGTH} letters`}
+            </span>
             <input
               value={profile.name}
               onChange={(event) => update({ name: event.target.value })}
-              maxLength={MAX_NAME_LENGTH}
+              maxLength={MAX_NAME_UNITS}
               autoComplete="nickname"
               className="mt-1 block min-h-11 w-full rounded-lg border border-line bg-panel px-3 text-lg"
             />
@@ -172,7 +193,7 @@ export function Home() {
           )}
 
           {error && (
-            <p role="alert" className="rounded-lg bg-chilli px-3 py-2 font-semibold text-white">
+            <p ref={errorBox} role="alert" className="scroll-mb-20 rounded-lg bg-chilli px-3 py-2 font-semibold text-white">
               {error}
             </p>
           )}
@@ -180,7 +201,6 @@ export function Home() {
             {busy ? 'Connecting…' : mode === 'create' ? 'Create room' : 'Join room'}
           </Button>
         </form>
-        <p className="mt-3 text-center text-sm text-soft">If the server restarts or is updated, games in progress end.</p>
       </div>
     </main>
   );

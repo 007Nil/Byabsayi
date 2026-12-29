@@ -28,7 +28,7 @@ const PHONE_NAMES: Partial<Record<Tile['type'], string>> = {
 function describe(tile: Tile, property: PropertyState | undefined, owner: Player | undefined): string {
   const parts = [tile.name];
   if (isOwnable(tile)) {
-    parts.push(rupees(tile.price), owner ? `owned by ${owner.name}` : 'for sale');
+    parts.push(rupees(tile.price), owner ? `owned by ${owner.name}` : 'not sold');
     if (property?.mortgaged) parts.push('mortgaged');
     if (property?.buildingLevel) parts.push(buildingsText(property.buildingLevel));
   }

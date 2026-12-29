@@ -29,7 +29,6 @@ try {
   const [asha, ravi] = [await game.openPage(PHONE), await game.openPage(DESKTOP)];
   const response = await asha.goto(game.url);
   assert.match(response!.headers()['content-security-policy']!, /default-src 'self'/);
-  await asha.getByText('If the server restarts or is updated, games in progress end.').waitFor();
   await asha.getByLabel('Your name').fill('Asha');
   await asha.getByRole('radio', { name: 'Red' }).check({ force: true });
 
@@ -53,6 +52,14 @@ try {
   await ravi.getByLabel('Your name').fill('...');
   await click(ravi, 'Join room');
   await ravi.getByRole('alert').filter({ hasText: 'at least one letter' }).waitFor();
+  // Twenty letters are allowed, however many characters an Indian script needs for them.
+  await ravi.getByLabel('Your name').fill('x'.repeat(21));
+  await ravi.getByRole('status').filter({ hasText: 'At most 20 letters' }).waitFor();
+  await click(ravi, 'Join room');
+  await ravi.getByRole('alert').filter({ hasText: 'at most 20 letters' }).waitFor();
+  await shoot(ravi, 'name-too-long');
+  await ravi.getByLabel('Your name').fill('রবি চট্টোপাধ্যায় বন্দ্যো');
+  await ravi.getByRole('status').filter({ hasText: 'At most 20 letters' }).waitFor({ state: 'detached' });
   await ravi.getByLabel('Your name').fill('রবি');
   await click(ravi, 'Join room');
   await asha.getByText('রবি').waitFor();
@@ -84,6 +91,20 @@ try {
   assert.equal(await asha.getByText('did not start in time').count(), 0);
   await click(asha, 'Leave room');
   assert.equal(await asha.getByText('did not start in time').count(), 0);
+
+  // Only a few rooms exist, so players do meet this. It has to be in view without scrolling.
+  await waitFor('the room is gone', () => app.rooms.size === 0);
+  const taken = ['a', 'a', 'b', 'b'].map((creator) => app.rooms.create({ startingCash: 15000, maxPlayers: 2 }, creator)!.code);
+  await click(asha, 'Create room');
+  const busy = asha.getByRole('alert').filter({ hasText: 'Every room is in use right now' });
+  await busy.waitFor();
+  const box = (await busy.boundingBox())!;
+  assert.ok(box.y >= 0 && box.y + box.height <= PHONE.viewport!.height, 'the reason is off screen');
+  await shoot(asha, 'every-room-in-use');
+  for (const code of taken) app.rooms.delete(code);
+  await click(asha, 'Create room');
+  await asha.getByTestId('room-code').waitFor();
+  await click(asha, 'Leave room');
   assert.deepEqual(game.errors, []);
 
   // The policy is enforced, and a violation would have been among the errors above.

@@ -1,5 +1,6 @@
 export * from './constants.js';
 export * from './data.js';
+export * from './names.js';
 export * from './rules.js';
 export { parseBoard, parseColorGroups, parseDeck } from './validate.js';
 export type * from './types/board.js';

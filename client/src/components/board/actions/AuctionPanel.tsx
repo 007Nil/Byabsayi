@@ -60,7 +60,7 @@ export function AuctionPanel({ game, auction, me }: Props) {
   );
 }
 
-/** What is for sale and how long is left. A late bid gives the clock back some time, which is announced here. */
+/** What is being sold and how long is left. A late bid gives the clock back some time, which is announced here. */
 function AuctionClock({ auction }: { auction: AuctionState }) {
   const tile = getTile(auction.tileId);
   const seconds = useSecondsLeft(auction.endsAt) ?? 0;
@@ -79,7 +79,7 @@ function AuctionClock({ auction }: { auction: AuctionState }) {
           <Gavel className="size-5 flex-none text-marigold @2xl/board:size-8" aria-hidden />
           <span className="min-w-0">
             <span className="hidden text-soft @2xl/board:block">Auction</span>
-            <span className="block truncate font-display text-lg leading-tight font-bold @2xl/board:text-3xl">{tile.name}</span>
+            <span className="line-clamp-2 font-display leading-[1.1] font-bold text-balance @2xl/board:text-3xl">{tile.name}</span>
           </span>
         </button>
         {wasReset ? (

@@ -33,6 +33,8 @@ export type GameEvent =
   | { type: 'CONNECTION_CHANGED'; playerId: string; connected: boolean }
   | { type: 'HOST_CHANGED'; playerId: string }
   | { type: 'GAME_STARTED' }
+  /** The host took the group of a finished game back to the lobby. */
+  | { type: 'LOBBY_REOPENED' }
   | { type: 'TURN_STARTED'; playerId: string }
   | { type: 'TURN_SKIPPED'; playerId: string }
   | { type: 'EXTRA_ROLL'; playerId: string }
@@ -124,6 +126,8 @@ export interface ClientToServerEvents {
   /** Host only, before the game starts. */
   'room:addBot': (ack: Ack) => void;
   'room:removeBot': (payload: { playerId: string }, ack: Ack) => void;
+  /** Host only, once the game is over: back to the lobby with everyone who is still here. */
+  'room:rematch': (ack: Ack) => void;
   'turn:roll': (ack: Ack) => void;
   'turn:end': (ack: Ack) => void;
   'jail:pay': (ack: Ack) => void;
@@ -167,6 +171,8 @@ export type RoomClosedReason =
   'LOBBY_EXPIRED';
 
 export interface ServerToClientEvents {
+  /** Sent once on connecting: the build of the web client that the server has now. A page from another build is out of date. */
+  'server:build': (buildId: string) => void;
   'game:update': (update: GameUpdate) => void;
   'chat:message': (message: ChatMessage) => void;
   /** This seat was taken over by a newer connection. */

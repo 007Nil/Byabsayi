@@ -13,6 +13,10 @@ export class SingleTimer {
     );
   }
 
+  get isSet(): boolean {
+    return this.#handle !== null;
+  }
+
   clear(): void {
     if (this.#handle) clearTimeout(this.#handle);
     this.#handle = null;

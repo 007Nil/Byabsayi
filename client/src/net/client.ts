@@ -11,7 +11,8 @@ import type {
 } from '@byabsayi/shared';
 import { io, type Socket } from 'socket.io-client';
 import { addChat, applyUpdate, resetGame, showToast, useStore } from '../store';
-import { loadSeat, saveSeat } from './storage';
+import { mustReload } from './build';
+import { keepChat, loadSeat, markReloaded, reloadedFor, saveSeat, takeChat } from './storage';
 
 const ACK_TIMEOUT_MS = 6_000;
 const RETRY_MS = 4_000;
@@ -46,6 +47,21 @@ export async function send<E extends keyof ClientToServerEvents>(event: E, ...pa
     useStore.getState().connection === 'ready' ? await emit(event, ...payload) : offline;
   if (!result.ok) showToast(result.message);
   return result.ok;
+}
+
+/** The build this page came from. Missing in development. */
+const pageBuild = document.querySelector<HTMLMetaElement>('meta[name="build"]')?.content ?? null;
+let serverBuild: string | null = null;
+/** True while asking for a new seat, which a reload would leave behind unclaimed. */
+let takingSeat = false;
+
+/** An old page may not understand a newer server. Coming back to the seat makes the change hardly noticeable. */
+function reloadIfOutdated(): void {
+  // A seat that could not be stored would be lost.
+  if (takingSeat || !seat || loadSeat()?.playerToken !== seat.playerToken) return;
+  if (!serverBuild || !mustReload(pageBuild, serverBuild, reloadedFor()) || !markReloaded(serverBuild)) return;
+  keepChat(seat.roomCode, useStore.getState().chat);
+  location.reload();
 }
 
 let seat: SeatCredentials | null = null;
@@ -85,6 +101,10 @@ socket.on('disconnect', (reason) => {
   // Socket.io does not reopen those itself. With no seat to return to there is no hurry: the next
   // Create or Join reconnects.
   if (closedByServer && useStore.getState().connection === 'connecting') socket.connect();
+});
+socket.on('server:build', (buildId) => {
+  serverBuild = buildId;
+  reloadIfOutdated();
 });
 socket.on('game:update', applyUpdate);
 socket.on('chat:message', addChat);
@@ -143,6 +163,16 @@ function connected(): Promise<boolean> {
 }
 
 async function takeSeat(request: () => Promise<AckResult<SeatCredentials>>): Promise<AckResult<SeatCredentials>> {
+  takingSeat = true;
+  try {
+    return await requestSeat(request);
+  } finally {
+    takingSeat = false;
+    reloadIfOutdated();
+  }
+}
+
+async function requestSeat(request: () => Promise<AckResult<SeatCredentials>>): Promise<AckResult<SeatCredentials>> {
   if (!(await connected())) return { ok: false, code: 'INTERNAL', message: 'Cannot reach the game server. Try again.' };
   closedByServer = false;
   let result = await request();
@@ -183,5 +213,7 @@ export const invitedRoom = (): string | null => new URLSearchParams(location.sea
 export function start(): void {
   const saved = loadSeat();
   const invited = invitedRoom();
-  if (saved && (!invited || invited === saved.roomCode)) resume(saved);
+  if (!saved || (invited && invited !== saved.roomCode)) return;
+  useStore.setState({ chat: takeChat(saved.roomCode) });
+  resume(saved);
 }

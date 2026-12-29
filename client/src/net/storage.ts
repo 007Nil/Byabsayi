@@ -1,22 +1,25 @@
-import { AVATARS, PLAYER_COLORS, type PlayerProfile, type SeatCredentials } from '@byabsayi/shared';
+import { AVATARS, PLAYER_COLORS, type ChatMessage, type PlayerProfile, type SeatCredentials } from '@byabsayi/shared';
 
 const SEAT_KEY = 'byabsayi.seat';
 const PROFILE_KEY = 'byabsayi.profile';
 const MUTED_KEY = 'byabsayi.muted';
+/** These two belong to one tab, so they are kept in its session. */
+const RELOADED_KEY = 'byabsayi.reloadedFor';
+const CHAT_KEY = 'byabsayi.chat';
 
 /** Storage can be blocked (private modes, embedded views). The game still works, just without memory. */
-function read(key: string): unknown {
+function read(key: string, storage: () => Storage = () => localStorage): unknown {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? 'null');
+    return JSON.parse(storage().getItem(key) ?? 'null');
   } catch {
     return null;
   }
 }
 
-function write(key: string, value: unknown): void {
+function write(key: string, value: unknown, storage: () => Storage = () => localStorage): void {
   try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(value));
+    if (value === null) storage().removeItem(key);
+    else storage().setItem(key, JSON.stringify(value));
   } catch {
     // Nothing useful to do.
   }
@@ -40,3 +43,26 @@ export const saveProfile = (profile: PlayerProfile): void => write(PROFILE_KEY, 
 
 export const loadMuted = (): boolean => read(MUTED_KEY) === true;
 export const saveMuted = (muted: boolean): void => write(MUTED_KEY, muted);
+
+const session = (): Storage => sessionStorage;
+
+/** The server's build that this tab last reloaded for. */
+export function reloadedFor(): string | null {
+  const build = read(RELOADED_KEY, session);
+  return typeof build === 'string' ? build : null;
+}
+
+/** Reports whether it was remembered. Without that, a page could go on reloading for ever. */
+export function markReloaded(buildId: string): boolean {
+  write(RELOADED_KEY, buildId, session);
+  return reloadedFor() === buildId;
+}
+
+/** The server does not keep chat, so it is carried over when the page reloads itself. */
+export const keepChat = (roomCode: string, chat: ChatMessage[]): void => write(CHAT_KEY, { roomCode, chat }, session);
+
+export function takeChat(roomCode: string): ChatMessage[] {
+  const kept = read(CHAT_KEY, session) as { roomCode?: unknown; chat?: unknown } | null;
+  write(CHAT_KEY, null, session);
+  return kept?.roomCode === roomCode && Array.isArray(kept.chat) ? (kept.chat as ChatMessage[]) : [];
+}

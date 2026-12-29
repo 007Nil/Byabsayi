@@ -89,7 +89,13 @@ function TitleDeed({ tile, game, me }: { tile: OwnableTile; game: GameState; me:
             'Not sold yet. Land on it to buy it, or win it at auction.'
           )}
         </p>
-        {property?.mortgaged && <p className="text-center text-chilli">No rent is due while mortgaged.</p>}
+        {property?.mortgaged && (
+          <div className="text-center leading-snug">
+            <p className="text-chilli">No rent is due while mortgaged.</p>
+            {/* Up here, because the buttons may be below the edge of a phone's screen. */}
+            <p className="tabular">{deedHint(game, me.id, tile)}</p>
+          </div>
+        )}
 
         <table className="tabular w-full">
           <caption className="sr-only">Rent</caption>
@@ -129,7 +135,8 @@ function DeedControls({ tile, game, me }: { tile: OwnableTile; game: GameState; 
   const animating = useStore((s) => s.animating);
   const allowed = deedActions(game, me.id, tile.id);
   const property = game.properties[tile.id];
-  const hint = deedHint(game, me.id, tile);
+  const mortgaged = property?.mortgaged ?? false;
+  const hint = mortgaged ? null : deedHint(game, me.id, tile);
   const { id: tileId } = tile;
   // Both buttons always show a price, even where there is nothing to sell or no more to build.
   const level = property?.buildingLevel ?? 0;
@@ -138,8 +145,8 @@ function DeedControls({ tile, game, me }: { tile: OwnableTile; game: GameState; 
   const control = (action: DeedAction, label: string, amount: string, request: () => Promise<unknown>) => (
     <Button
       key={action}
-      variant={action === 'build' ? 'primary' : 'secondary'}
-      className="tabular flex-col gap-0! px-2 leading-tight"
+      variant={action === 'build' || action === 'unmortgage' ? 'primary' : 'secondary'}
+      className={`tabular flex-col gap-0! px-2 leading-tight ${action === 'unmortgage' ? 'col-span-2' : ''}`}
       disabled={busy || animating || !allowed.has(action)}
       onClick={() => run(request)}
     >
@@ -154,13 +161,14 @@ function DeedControls({ tile, game, me }: { tile: OwnableTile; game: GameState; 
         Your cash: <strong>{rupees(me.cash)}</strong>
       </p>
       <div className="grid grid-cols-2 gap-2">
-        {tile.type === 'CITY' && [
+        {/* Redeeming is the only thing to do with a mortgaged deed. */}
+        {tile.type === 'CITY' && !mortgaged && [
           control('build', `Build ${buildingsAt(nextLevel).tier}`, `Pay ${rupees(tierCost(tile.group, nextLevel))}`, () =>
             send('property:build', { tileId }),
           ),
           control('sellBuilding', 'Sell building', `Get ${rupees(saleValue(tile.group, Math.max(level, 1)))}`, () => send('property:sellBuilding', { tileId })),
         ]}
-        {property?.mortgaged
+        {mortgaged
           ? control('unmortgage', 'Redeem', `Pay ${rupees(unmortgageCost(tile.mortgageValue))}`, () => send('property:unmortgage', { tileId }))
           : control('mortgage', 'Mortgage', `Get ${rupees(tile.mortgageValue)}`, () => send('property:mortgage', { tileId }))}
       </div>

@@ -1,4 +1,4 @@
-import { OWNABLE_TILES, ownsFullSet, type GameState, type OwnableTile, type Player } from '@byabsayi/shared';
+import { OWNABLE_TILES, ownsFullSet, unmortgageCost, type GameState, type OwnableTile, type Player } from '@byabsayi/shared';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { buildingsText } from '../../game/deed';
@@ -44,7 +44,7 @@ export function DeedList({ game, player, isMe }: { game: GameState; player: Play
                   type="button"
                   data-deed={tile.id}
                   onClick={() => openTile(tile.id)}
-                  className={`flex min-h-11 w-full items-center gap-2.5 overflow-hidden rounded-lg bg-paper pr-2 text-left text-ink hover:brightness-95 ${mortgaged ? 'opacity-65' : ''}`}
+                  className={`flex min-h-11 w-full items-center gap-2.5 overflow-hidden rounded-lg bg-paper pr-2 text-left text-ink hover:brightness-95 ${mortgaged ? 'opacity-80' : ''}`}
                 >
                   <span
                     className="grid w-8 flex-none place-items-center self-stretch bg-paper-line"
@@ -52,7 +52,10 @@ export function DeedList({ game, player, isMe }: { game: GameState; player: Play
                   >
                     <TileIcon tile={tile} className="size-5" />
                   </span>
-                  <span className="min-w-0 flex-1 truncate font-bold">{tile.name}</span>
+                  <span className="min-w-0 flex-1 py-1 leading-tight">
+                    <span className="block truncate font-bold">{tile.name}</span>
+                    {mortgaged && <span className="tabular block truncate text-sm">Redeem for {rupees(unmortgageCost(tile.mortgageValue))}</span>}
+                  </span>
                   <span className="tabular flex-none text-sm text-ink-soft first-letter:uppercase">{state ?? rupees(tile.price)}</span>
                   <ChevronRight size={16} className="flex-none text-ink-soft" aria-hidden />
                 </button>

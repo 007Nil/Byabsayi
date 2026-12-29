@@ -26,7 +26,10 @@ export const PAST_TRADES_LIMIT = 40;
 export const ROOM_CODE_LENGTH = 5;
 /** No 0/O, 1/I/L: they are easily confused when read aloud. */
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+/** Counted in visible letters: see `isNameTooLong`. */
 export const MAX_NAME_LENGTH = 20;
+/** UTF-16 units in a name. Room for 20 letters in any script, but not for 20 of the longest emoji. */
+export const MAX_NAME_UNITS = 100;
 export const MAX_CHAT_LENGTH = 200;
 
 export const AVATARS = [

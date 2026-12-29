@@ -1,6 +1,7 @@
 import { MIN_PLAYERS, type GameState, type Player } from '@byabsayi/shared';
 import { Bot, Check, Copy, Crown, Share2, X } from 'lucide-react';
 import { useState } from 'react';
+import { inviteLink } from '../../game/invite';
 import { rupees } from '../../game/theme';
 import { leaveRoom, send } from '../../net/client';
 import { showToast } from '../../store';
@@ -12,7 +13,7 @@ import { copyText } from './copyText';
 export function WaitingRoom({ game, me }: { game: GameState; me: Player }) {
   const [copied, setCopied] = useState(false);
   const { busy, run } = useAction();
-  const link = `${location.origin}/?room=${game.roomCode}`;
+  const link = inviteLink(game.roomCode);
   const missing = MIN_PLAYERS - game.players.length;
   const host = game.players.find((p) => p.isHost);
   const emptySeats = game.settings.maxPlayers - game.players.length;

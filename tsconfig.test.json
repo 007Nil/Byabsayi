@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": { "noEmit": true, "lib": ["ES2023", "DOM"], "types": ["node"], "rootDir": "." },
-  "include": ["shared/test", "server/test", "e2e", "vitest.config.ts"]
+  "include": ["shared/test", "server/test", "e2e", "scripts", "vitest.config.ts"]
 }

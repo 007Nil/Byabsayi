@@ -156,7 +156,7 @@ class LoadedServer {
     const port = await freePort();
     const file = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
     const child = spawn(process.execPath, ['--import', new URL('./loadProbe.ts', import.meta.url).href, file('../server/dist/index.js')], {
-      env: { PATH: process.env.PATH, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: String(port), TRUST_PROXY_HOPS: '1' },
+      env: { PATH: process.env.PATH, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: String(port), TRUST_PROXY_HOPS: '1', MAX_ROOMS: String(ROOM_CAP) },
       stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
     });
     await once(child.stdout!, 'data');

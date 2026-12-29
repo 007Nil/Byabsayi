@@ -1,13 +1,13 @@
-import type { Player } from '@byabsayi/shared';
 import type { Ctx } from './context.js';
+import type { EngineState } from './types.js';
 
 /**
  * The clock runs for a connected human who is still playing. Once every human is out it also runs for
- * one who stayed to watch the bots finish. A spectator never makes it run against players who are away.
+ * one who stayed to watch the bots finish, and once the game is over for anyone still in the room. A spectator never makes it run against players who are away.
  */
-function clockShouldRun(players: Player[]): boolean {
+function clockShouldRun({ players, phase }: EngineState): boolean {
   const humans = players.filter((p) => !p.isBot);
-  const active = humans.filter((p) => !p.bankrupt);
+  const active = phase === 'GAME_OVER' ? [] : humans.filter((p) => !p.bankrupt);
   return (active.length > 0 ? active : humans).some((p) => p.connected);
 }
 
@@ -20,7 +20,7 @@ export function pauseOrResume(ctx: Ctx): void {
   const { state, now } = ctx;
   const { secret } = state;
 
-  if (!clockShouldRun(state.players)) {
+  if (!clockShouldRun(state)) {
     secret.pausedAt ??= now;
     return;
   }

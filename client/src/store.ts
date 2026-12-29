@@ -125,8 +125,11 @@ function runCue(cue: Cue): void {
 
 export function applyUpdate({ state, events, serverNow }: GameUpdate): void {
   const previous = get().game;
-  const isSnapshot = events.length === 0 || previous?.roomCode !== state.roomCode;
+  const isLobbyReopened = state.phase === 'LOBBY' && previous !== null && previous.phase !== 'LOBBY';
+  const isSnapshot = events.length === 0 || previous?.roomCode !== state.roomCode || isLobbyReopened;
   set({ game: state, clockOffset: serverNow - Date.now() });
+  // Nothing of the last game may still be open when the next one starts. Chat goes on.
+  if (isLobbyReopened) set({ panel: null, deedsView: 'mine', openTile: null, tradeDraft: null, spotlight: null });
 
   if (isSnapshot) {
     set({ roll: state.dice ? { id: nextId++, playerId: state.currentPlayerId, dice: state.dice } : null });

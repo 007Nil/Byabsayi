@@ -4,6 +4,7 @@ import {
   OWNABLE_TILES,
   PLAYER_COLORS,
   type Avatar,
+  type GameSettings,
   type GameState,
   type Player,
   type PlayerColor,
@@ -53,6 +54,17 @@ function availableAvatar({ players }: EngineState, wanted: Avatar): Avatar {
   return isFree(wanted) ? wanted : (AVATARS.find(isFree) ?? wanted);
 }
 
+const freshStart = ({ startingCash }: GameSettings) =>
+  ({
+    cash: startingCash,
+    position: 0,
+    jail: { inJail: false, attempts: 0 },
+    jailFreeCards: 0,
+    bankrupt: false,
+    place: null,
+    skippedTurns: 0,
+  }) satisfies Partial<Player>;
+
 type NewPlayer = Pick<Player, 'name' | 'avatar' | 'color'> & { playerId: string };
 
 export function addPlayer(ctx: Ctx, newcomer: NewPlayer): void {
@@ -76,13 +88,7 @@ function seat(ctx: Ctx, newcomer: NewPlayer, isBot: boolean): void {
     isHost: state.players.length === 0,
     connected: true,
     graceEndsAt: null,
-    cash: state.settings.startingCash,
-    position: 0,
-    jail: { inJail: false, attempts: 0 },
-    jailFreeCards: 0,
-    bankrupt: false,
-    place: null,
-    skippedTurns: 0,
+    ...freshStart(state.settings),
   });
   emit(ctx, { type: 'PLAYER_JOINED', playerId: newcomer.playerId });
   log(ctx, `${newcomer.name} joined.`);
@@ -126,6 +132,27 @@ export function removeFromLobby(ctx: Ctx, player: Player): void {
   ctx.state.players = ctx.state.players.filter((p) => p.id !== player.id);
   emit(ctx, { type: 'PLAYER_LEFT', playerId: player.id });
   log(ctx, `${player.name} left.`);
+}
+
+/**
+ * Takes a finished game back to the lobby, with its settings and everyone who is still here. A player who
+ * only lost their connection keeps the grace period they had left; whoever left is dropped.
+ */
+export function reopenLobby(ctx: Ctx, player: Player): void {
+  const { state } = ctx;
+  if (state.phase !== 'GAME_OVER') throw new RuleError('WRONG_PHASE', 'This game is not over yet.');
+  if (!player.isHost) throw new RuleError('NOT_HOST', 'Only the host can start another game.');
+  const isStillHere = (p: Player): boolean => p.connected || (p.graceEndsAt !== null && p.graceEndsAt > ctx.now);
+  const { players, version, log: entries, secret } = state;
+  Object.assign(state, createGame(state), {
+    players: players.filter(isStillHere).map((p) => ({ ...p, ...freshStart(state.settings) })),
+    version,
+    log: entries,
+  });
+  // These only ever count up, so nothing left over from the last game can match anything in the next.
+  Object.assign(state.secret, { stepSeq: secret.stepSeq + 1, tradeSeq: secret.tradeSeq, pausedAt: secret.pausedAt });
+  emit(ctx, { type: 'LOBBY_REOPENED' });
+  log(ctx, `${player.name} set up another game.`);
 }
 
 export function startGame(ctx: Ctx, player: Player): void {

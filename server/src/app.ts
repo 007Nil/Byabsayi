@@ -1,5 +1,5 @@
 import { createServer, type Server as HttpServer } from 'node:http';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import express from 'express';
 import { Server } from 'socket.io';
 import {
@@ -10,13 +10,16 @@ import {
   DEFAULT_MAX_ROOMS,
   DEFAULT_MAX_ROOMS_PER_ADDRESS,
   DEFAULT_RATE_LIMITS,
+  DEFAULT_SAVE_DELAY_MS,
   type ConnectionLimits,
   type RateLimits,
 } from './config.js';
 import type { Durations, Rng } from './engine/types.js';
+import { buildIdOf } from './buildId.js';
 import { notFound, plainError, setSecurityHeaders } from './http.js';
 import { cryptoRng } from './rng.js';
 import type { BotTiming } from './rooms/GameRoom.js';
+import { GameSaver, loadGames } from './rooms/persistence.js';
 import { RoomManager, type RoomLifetimes } from './rooms/RoomManager.js';
 import { clientAddress } from './sockets/address.js';
 import { ConnectionGate, guardConnection } from './sockets/connections.js';
@@ -42,6 +45,9 @@ export interface AppOptions {
   maxRoomsPerAddress?: number;
   /** Folder with the built web client. Omit to serve only the API. */
   clientDir?: string;
+  /** File that keeps the games while the server restarts. Omit to keep them in memory only. */
+  saveFile?: string | undefined;
+  saveDelayMs?: number;
 }
 
 export interface App {
@@ -57,10 +63,16 @@ const MAX_REQUEST_BYTES = 16 * 1024;
 const SOCKET_PATH = '/socket.io/';
 
 export function createApp(options: AppOptions): App {
-  const { publicOrigin, trustProxyHops = 0 } = options;
+  const { publicOrigin, trustProxyHops = 0, clientDir, saveFile } = options;
+  if (clientDir && saveFile && !relative(clientDir, saveFile).startsWith('..')) {
+    throw new Error('The save file must not be in the folder that is served to players');
+  }
   const limits: ConnectionLimits = { ...DEFAULT_CONNECTION_LIMITS, ...options.connectionLimits };
   const allowedOrigins = publicOrigin ? [publicOrigin, ...options.corsOrigins] : options.corsOrigins;
   const connections = new ConnectionGate(limits);
+
+  let closing = false;
+  let saver: GameSaver | undefined;
 
   const web = express();
   web.disable('x-powered-by');
@@ -71,6 +83,8 @@ export function createApp(options: AppOptions): App {
     serveClient: false,
     maxHttpBufferSize: MAX_REQUEST_BYTES,
     allowRequest: (req, callback) => {
+      // Asked for its seat now, a returning player would be told that the room is gone.
+      if (closing) return callback('Shutting down', false);
       const address = clientAddress(req, trustProxyHops);
       // First, because it is the cheapest check and has to count the attempts that the others refuse.
       if (!connections.mayAttempt(address)) return callback('Too many attempts', false);
@@ -100,22 +114,35 @@ export function createApp(options: AppOptions): App {
     lifetimes: { ...DEFAULT_LIFETIMES, ...options.lifetimes },
     maxRooms: options.maxRooms ?? DEFAULT_MAX_ROOMS,
     maxRoomsPerAddress: options.maxRoomsPerAddress ?? DEFAULT_MAX_ROOMS_PER_ADDRESS,
-    onUpdate: (room, events) => io.to(room.code).emit('game:update', gameUpdate(room, events)),
-    onDelete: (code, reason) => releaseRoom(io, code, reason),
+    onUpdate: (room, events) => {
+      saver?.touch();
+      io.to(room.code).emit('game:update', gameUpdate(room, events));
+    },
+    onDelete: (code, reason) => {
+      saver?.touch();
+      releaseRoom(io, code, reason);
+    },
   });
+  // Without a saver if the file there still holds games that could not be used: saving would destroy them.
+  if (saveFile && loadGames(saveFile, (room, savedAt) => rooms.restore(room, savedAt))) {
+    saver = new GameSaver(saveFile, () => rooms.save(), options.saveDelayMs ?? DEFAULT_SAVE_DELAY_MS);
+    // Shows at once, rather than after the first game is lost, whether the file can be written.
+    saver.saveNow();
+  }
   registerHandlers(io, rooms, {
     limits: { ...DEFAULT_RATE_LIMITS, ...options.rateLimits },
     seatlessMs: limits.seatlessMs,
     trustProxyHops,
+    buildId: clientDir ? buildIdOf(clientDir) : null,
   });
 
   web.get('/health', (_req, res) => {
     res.json({ status: 'ok' });
   });
-  if (options.clientDir) {
+  if (clientDir) {
     // Names under /assets contain a content hash, so they never change; everything else is revalidated.
-    web.use('/assets', express.static(join(options.clientDir, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false, redirect: false }));
-    web.use(express.static(options.clientDir, { redirect: false }));
+    web.use('/assets', express.static(join(clientDir, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false, redirect: false }));
+    web.use(express.static(clientDir, { redirect: false }));
   }
   web.use(notFound);
   web.use(plainError);
@@ -125,7 +152,11 @@ export function createApp(options: AppOptions): App {
     rooms,
     connections,
     async close() {
+      closing = true;
+      // Before anyone is disconnected, so that the file has the games as they were being played.
+      await saver?.finish();
       await io.close();
+      // Tells nobody anything: with a save file the rooms will be back, and without one browsers find out on their own.
       rooms.closeAll();
     },
   };

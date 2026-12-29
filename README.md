@@ -32,6 +32,8 @@ npm run test:load  # builds, then loads a local production server up to 500 room
 | `HOST` | `127.0.0.1` | Address to listen on. Only this machine can connect by default, which is right behind a reverse proxy. `0.0.0.0` lets the local network in |
 | `PUBLIC_ORIGIN` | none | Where players open the game, such as `https://game.example`. Named in the content security policy; with `https` it also turns on HSTS |
 | `TRUST_PROXY_HOPS` | `0` | Reverse proxies in front of the server. `0` ignores `X-Forwarded-For` |
+| `MAX_ROOMS` | `4` | Rooms that may exist at once, up to 9,999. One address may still open only 2 of them |
+| `SAVE_FILE` | none | Full path of a file that keeps the games while the server restarts. Without it, a restart ends them |
 | `CORS_ORIGIN` | `http://localhost:5173`, or none with `NODE_ENV=production` | Other sites whose pages may connect, comma-separated. The page the server itself serves always may |
 | `SERVER_URL` | `http://127.0.0.1:3001` | Where the client's development server forwards sockets |
 
@@ -39,7 +41,11 @@ npm run test:load  # builds, then loads a local production server up to 500 room
 
 [docs/deploy.md](docs/deploy.md) goes through a whole deployment with nginx, systemd and Let's Encrypt, with the game at `/byabsayi/`, and how to update it. The rest of this section applies to any setup.
 
-Run **exactly one** instance: rooms live in the memory of one process. Restarting or updating it ends every game, so pick a quiet moment; the home screen warns players of this.
+Run **exactly one** instance: rooms live in the memory of one process.
+
+**Restarts.** With `SAVE_FILE` set, games are written there on shutdown and up to 30 seconds after a change, and are restored at start; players return to their seats by themselves. Without it a restart ends every game. The file is readable only by the server's user and holds the keys to every seat, so never publish it, and do not let two servers use the same one. A file that is damaged or from an incompatible version is set aside as `<file>.refused`, and the server starts without those games. Chat is not saved, though open pages keep theirs.
+
+**Old pages.** The server tells each page which build of the client it has, and a page from another build reloads itself once.
 
 ```sh
 npm ci && npm run build    # needs the development packages
@@ -71,7 +77,7 @@ Limits, set in `server/src/config.ts`:
 
 | What | Limit |
 | --- | --- |
-| Rooms | 500, and 10 per address that created them, whether or not the creator is still there; a room that has not started its game within 30 minutes is closed |
+| Rooms | 4 (`MAX_ROOMS` changes it), and 2 per address that created them, whether or not the creator is still there; a room that has not started its game within 30 minutes is closed |
 | Room attempts per address | 10 creations, 30 joins and 120 rejoins a minute |
 | Connections | 2,000, and 50 per address (per /64 network for IPv6) |
 | New connections per address | 60 a minute, refused ones included |
@@ -80,6 +86,12 @@ Limits, set in `server/src/config.ts`:
 | Connection without a seat | closed after 2 minutes |
 
 Refusing a connection still costs the server some work. In the load test one address reconnecting as fast as it can keeps play smooth but uses most of a core, so limit new connections per address in the proxy or firewall as well, as the nginx configuration in the deployment guide does.
+
+## Rules in the game
+
+When a game is over, the host can press **Play again**. That takes everyone who is still there, bots included, back to the waiting room with the same code and settings. If the host is gone, another player becomes host once the host's grace period is over.
+
+**How to play**, on the home screen and at the top of a game, has the rules in short. Its numbers come from `shared/`, so they are always the ones in force.
 
 ## Building
 
@@ -102,7 +114,7 @@ A player who owns all three cities of a colour, none of them mortgaged, can buil
 
 A player short of cash can mortgage a deed for half its price: open **Deeds**, tap the deed, then **Mortgage**. Every building in its colour has to be sold first. A mortgaged deed earns no rent, and nothing can be built in its colour.
 
-To release it, tap **Redeem** on the same card. That costs the mortgage value plus 10%, so a deed mortgaged for ₹1,600 costs ₹1,760. It is possible only on the player's own turn, after moving and before **End turn**.
+To release it, tap **Redeem** on the same card. That costs the mortgage value plus 10%, so a deed mortgaged for ₹1,600 costs ₹1,760. It is possible only on the player's own turn, after moving and before **End turn**. The card says so too, with any cash still missing, and the list of deeds shows the cost.
 
 ## Trading
 
@@ -132,7 +144,7 @@ The host can add bots in the waiting room, one at a time or to fill every seat, 
 - `shared/` - types, constants, board, building cost and card data (validated on load), and the socket contract in `src/types/events.ts`
 - `server/src/engine/` - the rules as a pure function, `applyAction(state, action, deps)`; no I/O, timers or mutation
 - `server/src/bots/` - what a bot does next, as a pure function of the public state
-- `server/src/rooms/` - seats, the single deadline timer per room, the bots' timer, room lifetimes, and the allowlist that builds public state
+- `server/src/rooms/` - seats, the single deadline timer per room, the bots' timer, room lifetimes, the save file (`persistence.ts`, and `savedState.ts` which checks what it reads), and the allowlist that builds public state
 - `server/src/sockets/` - payload validation, client addresses, origins, connection and rate limits, and event handlers
 - `server/src/text.ts` - cleaning names and chat; `server/src/http.ts` - security headers and error pages
 - `client/src/net/` - the connection: seats, reconnecting, and sending moves
@@ -140,10 +152,12 @@ The host can add bots in the waiting room, one at a time or to fill every seat, 
 - `client/src/game/` - board geometry, animation timeline, and which deed buttons to enable (the server always decides)
 - `client/src/components/` - screens, board, dice and panels
 - `shared/src/rules.ts` - rules the server enforces and the client and bots consult, such as whether a trade or a building is possible
-- `docs/deploy.md` - the deployment guide
-- `e2e/` - the browser tests: `run.ts` works out a seeded game in the engine, then repeats it through the interface; `controls.ts`, `trade.ts`, `bots.ts` and `connection.ts` cover the rest. `load.ts` is the load test
+- `docs/deploy.md` - the deployment guide; `scripts/deploy.sh` - the script that updates a server set up that way, tested by `scripts/deploy.test.ts`
+- `e2e/` - the browser tests: `run.ts` works out a seeded game in the engine, then repeats it through the interface; `controls.ts`, `trade.ts`, `bots.ts`, `connection.ts`, `restart.ts` and `rematch.ts` cover the rest. `load.ts` is the load test
 
-`SIM_GAMES=400 npm test` runs a deeper random-game consistency check. `BOT_GAMES=100 BOT_STATS=1 npx vitest run server/test/bots.test.ts --reporter=verbose` plays more games between bots and prints how they went.
+`SIM_GAMES=400 npm test` runs a deeper random-game consistency check, at about two seconds a game; the default is 16 games. `BOT_GAMES=100 BOT_STATS=1 npx vitest run server/test/bots.test.ts --reporter=verbose` plays more games between bots and prints how they went.
+
+GitHub runs the type checks, unit tests and build on every push and pull request (`.github/workflows/ci.yml`). Starting that workflow by hand from the Actions tab also runs the browser tests. It never deploys.
 
 The browser tests need Chrome at `/usr/bin/google-chrome`, or set `CHROME` to its path. `E2E_SHOTS=<folder>` saves screenshots of every screen.
 

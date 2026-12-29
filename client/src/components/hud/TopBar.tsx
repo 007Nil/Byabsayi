@@ -1,28 +1,36 @@
 import type { GameState, Player } from '@byabsayi/shared';
-import { LogOut, Volume2, VolumeX } from 'lucide-react';
+import { CircleQuestionMark, LogOut, Volume2, VolumeX } from 'lucide-react';
 import { useState } from 'react';
 import { goHome, leaveRoom } from '../../net/client';
 import { toggleMuted, useStore } from '../../store';
+import { HowToPlay } from '../help/HowToPlay';
 import { IconButton } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 export function TopBar({ game, me }: { game: GameState; me: Player }) {
   const muted = useStore((s) => s.muted);
   const [leaving, setLeaving] = useState(false);
+  const [reading, setReading] = useState(false);
   const stillPlaying = game.phase !== 'GAME_OVER' && !me.bankrupt;
 
   return (
     <header className="flex h-11 flex-none items-center gap-1 px-2">
-      <h1 className="font-display text-2xl leading-none font-extrabold text-marigold">Byabsayi</h1>
+      {/* Narrow screens keep the room code and the buttons, and give up the rest. */}
+      <h1 className="short:sr-only font-display text-2xl leading-none font-extrabold text-marigold">Byabsayi</h1>
       <p className="mr-auto ml-3 text-sm whitespace-nowrap text-soft">
-        Room <span className="font-bold tracking-wider text-paper">{game.roomCode}</span>
+        <span className="max-[22rem]:sr-only">Room </span>
+        <span className="font-bold tracking-wider text-paper">{game.roomCode}</span>
       </p>
+      <IconButton label="How to play" onClick={() => setReading(true)}>
+        <CircleQuestionMark size={20} aria-hidden />
+      </IconButton>
       <IconButton label={muted ? 'Turn sound on' : 'Turn sound off'} onClick={toggleMuted}>
         {muted ? <VolumeX size={20} aria-hidden /> : <Volume2 size={20} aria-hidden />}
       </IconButton>
       <IconButton label="Leave game" onClick={() => (game.phase === 'GAME_OVER' ? goHome() : setLeaving(true))}>
         <LogOut size={20} aria-hidden />
       </IconButton>
+      {reading && <HowToPlay onClose={() => setReading(false)} />}
       {leaving && (
         <ConfirmDialog
           title="Leave this game?"

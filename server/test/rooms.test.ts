@@ -76,10 +76,10 @@ describe('production dice', () => {
 describe('environment', () => {
   it('has local defaults, reads overrides and rejects a bad port', () => {
     expect(readEnv({})).toEqual({
-      port: 3001, host: '127.0.0.1', corsOrigins: ['http://localhost:5173'], publicOrigin: undefined, trustProxyHops: 0,
+      port: 3001, host: '127.0.0.1', corsOrigins: ['http://localhost:5173'], publicOrigin: undefined, trustProxyHops: 0, maxRooms: 4, saveFile: undefined,
     });
     expect(readEnv({ PORT: '8080', CORS_ORIGIN: 'https://a.test, https://b.test' })).toEqual({
-      port: 8080, host: '127.0.0.1', corsOrigins: ['https://a.test', 'https://b.test'], publicOrigin: undefined, trustProxyHops: 0,
+      port: 8080, host: '127.0.0.1', corsOrigins: ['https://a.test', 'https://b.test'], publicOrigin: undefined, trustProxyHops: 0, maxRooms: 4, saveFile: undefined,
     });
     expect(() => readEnv({ PORT: 'abc' })).toThrow(/Invalid PORT/);
   });
@@ -93,6 +93,18 @@ describe('environment', () => {
     for (const origin of ['game.example', 'ftp://game.example', 'https://game.example/play', 'https://user@game.example']) {
       expect(() => readEnv({ PUBLIC_ORIGIN: origin }), origin).toThrow(/Invalid PUBLIC_ORIGIN/);
     }
+  });
+
+  it('reads the number of rooms, refusing bad ones', () => {
+    expect(readEnv({ MAX_ROOMS: '20' }).maxRooms).toBe(20);
+    expect(readEnv({ MAX_ROOMS: '' }).maxRooms).toBe(4);
+    for (const rooms of ['0', '-1', '1.5', 'many', '10000']) expect(() => readEnv({ MAX_ROOMS: rooms }), rooms).toThrow(/Invalid MAX_ROOMS/);
+  });
+
+  it('reads the save file, which needs a full path', () => {
+    expect(readEnv({ SAVE_FILE: ' /var/lib/byabsayi/games.json ' }).saveFile).toBe('/var/lib/byabsayi/games.json');
+    expect(readEnv({ SAVE_FILE: '' }).saveFile).toBeUndefined();
+    expect(() => readEnv({ SAVE_FILE: 'games.json' })).toThrow(/Invalid SAVE_FILE/);
   });
 
   it('allows the development origin only outside production', () => {

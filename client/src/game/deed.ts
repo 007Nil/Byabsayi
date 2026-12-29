@@ -15,6 +15,7 @@ import {
   type GameState,
   type OwnableTile,
   type Tile,
+  unmortgageCost,
 } from '@byabsayi/shared';
 import { rupees } from './theme';
 
@@ -77,10 +78,21 @@ export function rentTiers(state: GameState, tile: OwnableTile): RentTier[] {
   }
 }
 
+/** What it takes to lift a mortgage: the cost, when it can be done, and any cash still missing. */
+function redeemHint(state: GameState, playerId: string, tile: OwnableTile): string {
+  const cost = unmortgageCost(tile.mortgageValue);
+  const missing = cost - (state.players.find((p) => p.id === playerId)?.cash ?? 0);
+  const isTime = state.currentPlayerId === playerId && state.phase === 'MANAGE_PROPERTIES';
+  const when = isTime ? 'now, before you end your turn' : 'on your own turn, after moving and before End turn';
+  return `You can redeem this for ${rupees(cost)} ${when}.${missing > 0 ? ` You need ${rupees(missing)} more.` : ''}`;
+}
+
 /** Why the deed's buttons are unavailable, in one line, or null when there is nothing to explain. */
 export function deedHint(state: GameState, playerId: string, tile: OwnableTile): string | null {
   const property = state.properties[tile.id];
   if (state.phase === 'GAME_OVER' || property?.ownerId !== playerId) return null;
+  // First, because nothing else can be done with the deed until then.
+  if (property.mortgaged) return redeemHint(state, playerId, tile);
   if (state.pending?.type === 'DEBT_RESOLUTION') {
     return state.pending.debts[0]?.debtorId === playerId
       ? 'Sell or mortgage to raise cash for what you owe.'

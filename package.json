@@ -19,7 +19,7 @@
     "typecheck": "tsc -b shared server && npm run typecheck -w @byabsayi/client && tsc -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "npm run build && tsx e2e/run.ts desktop && tsx e2e/run.ts phone && tsx e2e/controls.ts && tsx e2e/trade.ts && tsx e2e/bots.ts && tsx e2e/connection.ts",
+    "test:e2e": "npm run build && tsx e2e/run.ts desktop && tsx e2e/run.ts phone && tsx e2e/controls.ts && tsx e2e/trade.ts && tsx e2e/bots.ts && tsx e2e/connection.ts && tsx e2e/restart.ts && tsx e2e/rematch.ts",
     "test:load": "npm run build && tsx e2e/load.ts"
   },
   "devDependencies": {

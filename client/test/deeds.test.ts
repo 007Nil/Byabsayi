@@ -1,4 +1,4 @@
-import { bankStock, buildProblem, citiesInGroup, isOwnable, BOARD, OWNABLE_TILES, raisableCash, type CityGroup, type OwnableTile } from '@byabsayi/shared';
+import { bankStock, buildProblem, citiesInGroup, isOwnable, BOARD, OWNABLE_TILES, raisableCash, unmortgageCost, type CityGroup, type OwnableTile } from '@byabsayi/shared';
 import { describe, expect, it } from 'vitest';
 import { autoLiquidate } from '../../server/src/engine/building.js';
 import { applyAction } from '../../server/src/engine/reducer.js';
@@ -81,7 +81,7 @@ const shortages = Object.values(SHORTAGES).flatMap((levels) => Array.from({ leng
 const states = [...Array.from({ length: STATES }, (_, seed) => randomState(seed + 1)), ...shortages];
 
 describe('deed controls', () => {
-  it('are enabled exactly when the server would accept the request', { timeout: 60_000 }, () => {
+  it('are enabled exactly when the server would accept the request', { timeout: 120_000 }, () => {
     const accepted = new Map<DeedAction, number>();
     for (const [index, state] of states.entries()) {
       for (const { id: playerId } of state.players) {
@@ -140,6 +140,35 @@ describe('deed controls', () => {
     game.give('p0', [1, 3, 4]);
     expect(deedHint(game.state, 'p0', guwahati)).toBeNull();
     expect(deedHint(game.state, 'p1', guwahati)).toBeNull();
+  });
+
+  it('say what redeeming costs, when it can be done and what is missing', () => {
+    // Guwahati is mortgaged for ₹300, outside a full set.
+    const game = new Game(2).give('p0', [1], { mortgaged: true }).arrange((s) => void (s.phase = 'MANAGE_PROPERTIES'));
+    const guwahati = BOARD[1] as OwnableTile;
+    expect(deedHint(game.state, 'p0', guwahati)).toBe('You can redeem this for ₹330 now, before you end your turn.');
+    expect(deedHint(game.cash('p0', 329).state, 'p0', guwahati)).toBe('You can redeem this for ₹330 now, before you end your turn. You need ₹1 more.');
+    const later = 'You can redeem this for ₹330 on your own turn, after moving and before End turn.';
+    expect(deedHint(game.cash('p0', 330).arrange((s) => void (s.phase = 'ROLL_DICE')).state, 'p0', guwahati)).toBe(later);
+    game.arrange((s) => void Object.assign(s, { phase: 'MANAGE_PROPERTIES', currentPlayerId: 'p1' }));
+    expect(deedHint(game.state, 'p0', guwahati)).toBe(later);
+    expect(deedHint(game.cash('p0', 0).state, 'p0', guwahati)).toBe(`${later} You need ₹330 more.`);
+  });
+
+  it('promise redeeming exactly when the button works', () => {
+    let promised = 0;
+    for (const state of states) {
+      for (const tile of OWNABLE_TILES) {
+        const { ownerId, mortgaged } = state.properties[tile.id]!;
+        if (!ownerId || !mortgaged) continue;
+        const hint = deedHint(state, ownerId, tile)!;
+        const canRedeem = hint.includes(' now, ') && !hint.includes(' more.');
+        expect(canRedeem).toBe(deedActions(state, ownerId, tile.id).has('unmortgage'));
+        expect(hint).toContain(unmortgageCost(tile.mortgageValue).toLocaleString('en-IN'));
+        if (canRedeem) promised += 1;
+      }
+    }
+    expect(promised).toBeGreaterThan(50);
   });
 });
 

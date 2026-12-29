@@ -144,10 +144,22 @@ describe('room limits', () => {
   it('answers SERVER_BUSY when there are too many rooms', async () => {
     const { app, url } = await startApp({ maxRooms: 1 });
     const host = await new Client(url).create();
-    await expect(new Client(url).create()).rejects.toThrow('No room is available');
+    await expect(new Client(url).create()).rejects.toThrow('Every room is in use');
     await host.tell('room:leave');
     await new Client(url).create();
     expect(app.rooms.size).toBe(1);
+  });
+
+  it('opens four rooms by default, and two per address', async () => {
+    const { app, url } = await startApp({ trustProxyHops: 1 });
+    const from = (address: string) => new Client(url, { 'X-Forwarded-For': address });
+    for (const address of ['9.9.9.1', '9.9.9.2']) {
+      await from(address).create();
+      await from(address).create();
+      await expect(from(address).create()).rejects.toThrow('Too many rooms');
+    }
+    await expect(from('9.9.9.3').create()).rejects.toThrow('Every room is in use');
+    expect(app.rooms.size).toBe(4);
   });
 
   it('closes a lobby that never starts, telling its players, but not a game', async () => {
@@ -173,12 +185,12 @@ describe('room limits', () => {
     const guest = await from('9.9.9.2').join(first.seat.roomCode);
     await first.tell('room:leave');
     const second = await from('9.9.9.1').create();
-    await expect(from('9.9.9.1').create()).rejects.toThrow('You have too many rooms open. Close one or try again later.');
+    await expect(from('9.9.9.1').create()).rejects.toThrow('Too many rooms are open from your network. Close one, or try again later.');
     // Playing in someone else's room does not count against the guest.
     await guest.tell('room:leave');
     await guest.create();
     await from('9.9.9.2').create();
-    await expect(from('9.9.9.2').create()).rejects.toThrow('too many rooms');
+    await expect(from('9.9.9.2').create()).rejects.toThrow('Too many rooms');
     await from('9.9.9.1').create();
     expect([app.rooms.size, app.rooms.creators]).toEqual([4, 2]);
     expect([...first.pushed, ...second.pushed, ...guest.pushed].join()).not.toContain('9.9.9.');
@@ -216,7 +228,7 @@ describe('room limits', () => {
     await gone();
     // Freed once each time, or this would allow a second.
     await solo.create();
-    await expect(new Client(url).create()).rejects.toThrow('too many rooms');
+    await expect(new Client(url).create()).rejects.toThrow('Too many rooms');
   });
 
   it('leaves no room or seat behind when entering fails', async () => {

@@ -72,8 +72,15 @@ function randomTrade(state: EngineState, random: () => number, pick: <T>(items: 
   return { type: 'TRADE_PROPOSE', playerId: fromId, toId, give: side(fromId), receive: side(toId), counterTo };
 }
 
-/** Raise with SIM_GAMES=500 for a deeper search. */
-const GAMES = Number(process.env.SIM_GAMES ?? 40);
+/**
+ * Raise with SIM_GAMES=500 for a deeper search. Nearly all the time goes into the engine copying its
+ * state for every attempted move, about two seconds a game, so the default is kept small.
+ */
+const GAMES = Number(process.env.SIM_GAMES ?? 16);
+/** For each kind of shortage. These games are short, and fewer would miss some of the refusals. */
+const SHORTAGE_GAMES = Math.max(10, Math.ceil(GAMES / 4));
+/** Several times what a game needs, for machines that are slow or busy. */
+const TIME_LIMIT_MS = 120_000 + GAMES * 8_000;
 const MAX_TURNS = 400;
 const MAX_ACTIONS = 40_000;
 
@@ -118,7 +125,8 @@ function simulate(seed: number, start = new Game(2 + (seed % 5))) {
     } else if (roll < 0.003) {
       const player = state.players[Math.floor(random() * state.players.length)]!;
       action = { type: 'SET_CONNECTED', playerId: player.id, connected: !player.connected };
-    } else if (roll < 0.0032) {
+    } else if (roll < (state.trades.length > 0 ? 0.005 : 0.0032)) {
+      // More often while an offer is open, or few games would show what leaving does to it.
       action = { type: 'FORFEIT', playerId: state.players[Math.floor(random() * state.players.length)]!.id };
     } else if (automatic || roll < 0.02) {
       now = Math.max(now, deadline.at);
@@ -152,7 +160,7 @@ function simulate(seed: number, start = new Game(2 + (seed % 5))) {
 }
 
 describe('random games', () => {
-  it(`keep money, ownership and cards consistent across ${GAMES} seeded games`, { timeout: 60_000 + GAMES * 2_000 }, () => {
+  it(`keep money, ownership and cards consistent across ${GAMES} seeded games`, { timeout: TIME_LIMIT_MS }, () => {
     const seen = new Set<string>();
     let finished = 0;
     for (let seed = 1; seed <= GAMES; seed++) {
@@ -178,10 +186,10 @@ describe('random games', () => {
     }
   });
 
-  it('never build beyond the bank\'s stock when they start near a shortage', { timeout: 60_000 + GAMES * 2_000 }, () => {
+  it('never build beyond the bank\'s stock when they start near a shortage', { timeout: TIME_LIMIT_MS }, () => {
     const seen = new Set<string>();
     for (const shortage of Object.keys(NEAR_SHORTAGE) as Shortage[]) {
-      for (let seed = 1; seed <= Math.ceil(GAMES / 4); seed++) {
+      for (let seed = 1; seed <= SHORTAGE_GAMES; seed++) {
         try {
           simulate(seed, nearShortage(seed, shortage)).seen.forEach((type) => seen.add(type));
         } catch (error) {

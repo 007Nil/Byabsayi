@@ -8,7 +8,7 @@ import { deriveDeadline } from './deadline.js';
 import { activeDebt, autoResolveDebt, declareBankruptcy, removeFromDebts, settleDebt } from './debt.js';
 import { payJailFine, rollInJail, sendToJail, useJailCard } from './jail.js';
 import { resolveLanding } from './landing.js';
-import { addBot, addPlayer, removeBot, removeFromLobby, startGame } from './lobby.js';
+import { addBot, addPlayer, removeBot, removeFromLobby, reopenLobby, startGame } from './lobby.js';
 import { startMove } from './movement.js';
 import { pauseOrResume } from './pause.js';
 import { cancelTrade, dropLapsedOffers, proposeTrade, respondToTrade } from './trade.js';
@@ -57,6 +57,8 @@ function dispatch(ctx: Ctx, action: Action): void {
 
     case 'START':
       return startGame(ctx, getPlayer(state, action.playerId));
+    case 'REMATCH':
+      return reopenLobby(ctx, getPlayer(state, action.playerId));
     case 'ROLL':
       return roll(ctx, requireTurn(ctx, action.playerId, 'ROLL_DICE'));
     case 'JAIL_PAY':

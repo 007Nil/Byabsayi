@@ -1,14 +1,15 @@
-import type { GameState } from '@byabsayi/shared';
+import type { GameState, Player } from '@byabsayi/shared';
 import { Trophy } from 'lucide-react';
 import { useState } from 'react';
 import { rupees } from '../../../game/theme';
-import { goHome } from '../../../net/client';
+import { goHome, send } from '../../../net/client';
 import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
 import { PlayerToken } from '../../ui/PlayerToken';
 import { Detail, Heading, Panel } from './parts';
+import { useAction } from './useAction';
 
-export function GameOverPanel({ game }: { game: GameState }) {
+export function GameOverPanel({ game, me }: { game: GameState; me: Player }) {
   const [open, setOpen] = useState(true);
   const winner = game.players.find((p) => p.id === game.winnerId);
   if (!winner) return null;
@@ -20,11 +21,12 @@ export function GameOverPanel({ game }: { game: GameState }) {
         <Trophy className="mx-auto size-10 text-marigold @2xl/board:size-20" aria-hidden />
         <Heading>{winner.name} wins!</Heading>
         <Detail>Game over</Detail>
-        <div className="flex flex-col gap-2.5 @2xl/board:flex-row">
-          <Button className="@2xl/board:flex-1" onClick={() => setOpen(true)}>
+        <PlayAgain game={game} me={me} />
+        <div className="grid grid-cols-2 gap-2.5">
+          <Button className="px-2" onClick={() => setOpen(true)}>
             Standings
           </Button>
-          <Button variant="primary" className="@2xl/board:flex-1" onClick={goHome}>
+          <Button className="px-2" onClick={goHome}>
             Back to home
           </Button>
         </div>
@@ -44,15 +46,36 @@ export function GameOverPanel({ game }: { game: GameState }) {
                 </li>
               ))}
             </ol>
-            <div className="mt-5 grid grid-cols-2 gap-3">
-              <Button onClick={() => setOpen(false)}>See the board</Button>
-              <Button variant="primary" onClick={goHome}>
-                Back to home
-              </Button>
+            <div className="mt-5 grid gap-3">
+              <PlayAgain game={game} me={me} />
+              <div className="grid grid-cols-2 gap-3">
+                <Button onClick={() => setOpen(false)}>See the board</Button>
+                <Button onClick={goHome}>Back to home</Button>
+              </div>
             </div>
           </div>
         </Dialog>
       )}
     </div>
+  );
+}
+
+/** The host takes everybody back to the lobby. The others are told whom they are waiting for. */
+function PlayAgain({ game, me }: { game: GameState; me: Player }) {
+  const { busy, run } = useAction();
+  if (me.isHost) {
+    return (
+      <Button variant="primary" disabled={busy} onClick={() => run(() => send('room:rematch'))}>
+        Play again
+      </Button>
+    );
+  }
+  const host = game.players.find((p) => p.isHost);
+  return (
+    <p role="status" className="text-sm leading-snug text-soft @2xl/board:text-lg">
+      {host?.connected === false
+        ? `${host.name} is away. If they stay away, another player can start the next game.`
+        : `Waiting for ${host?.name ?? 'the host'} to play again…`}
+    </p>
   );
 }

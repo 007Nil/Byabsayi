@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import type { Durations } from './engine/types.js';
 import type { BotTiming } from './rooms/GameRoom.js';
 import type { RoomLifetimes } from './rooms/RoomManager.js';
@@ -21,9 +22,13 @@ export const DEFAULT_LIFETIMES: RoomLifetimes = {
   lobbyMs: 30 * 60_000,
 };
 
-export const DEFAULT_MAX_ROOMS = 500;
-/** Rooms open at once per address of whoever created them. */
-export const DEFAULT_MAX_ROOMS_PER_ADDRESS = 10;
+/** Small on purpose: the game is open to the internet and meant for a few groups of friends. MAX_ROOMS changes it. */
+export const DEFAULT_MAX_ROOMS = 4;
+/** Rooms open at once per address of whoever created them. Below the total, so that one address cannot take every room. */
+export const DEFAULT_MAX_ROOMS_PER_ADDRESS = 2;
+
+/** How long after a change the games are saved, which is about how much play a crash can cost. */
+export const DEFAULT_SAVE_DELAY_MS = 30_000;
 
 export interface RateLimit {
   max: number;
@@ -83,6 +88,10 @@ export interface EnvConfig {
   publicOrigin: string | undefined;
   /** How many reverse proxies stand between players and this server. */
   trustProxyHops: number;
+  /** How many rooms may exist at once. */
+  maxRooms: number;
+  /** Where games are kept while the server restarts. Undefined keeps them in memory only. */
+  saveFile: string | undefined;
 }
 
 const MAX_PROXY_HOPS = 10;
@@ -101,6 +110,10 @@ export function readEnv(env: NodeJS.ProcessEnv): EnvConfig {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`Invalid PORT: ${env.PORT}`);
   const hops = env.TRUST_PROXY_HOPS?.trim() || '0';
   if (!/^\d+$/.test(hops) || Number(hops) > MAX_PROXY_HOPS) throw new Error(`Invalid TRUST_PROXY_HOPS: ${env.TRUST_PROXY_HOPS}`);
+  const maxRooms = env.MAX_ROOMS?.trim() || String(DEFAULT_MAX_ROOMS);
+  if (!/^[1-9]\d{0,3}$/.test(maxRooms)) throw new Error(`Invalid MAX_ROOMS: ${env.MAX_ROOMS}`);
+  const saveFile = env.SAVE_FILE?.trim() || undefined;
+  if (saveFile && !isAbsolute(saveFile)) throw new Error(`Invalid SAVE_FILE: ${saveFile}. Use a full path like /var/lib/byabsayi/games.json`);
   // Vite's development server. In production only what is listed may connect from elsewhere.
   const defaultOrigins = env.NODE_ENV === 'production' ? '' : 'http://localhost:5173';
   const corsOrigins = (env.CORS_ORIGIN ?? defaultOrigins)
@@ -113,5 +126,7 @@ export function readEnv(env: NodeJS.ProcessEnv): EnvConfig {
     corsOrigins,
     publicOrigin: readPublicOrigin(env.PUBLIC_ORIGIN?.trim()),
     trustProxyHops: Number(hops),
+    maxRooms: Number(maxRooms),
+    saveFile,
   };
 }

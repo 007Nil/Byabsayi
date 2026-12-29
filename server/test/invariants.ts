@@ -9,7 +9,9 @@ import {
   type BuildingTier,
   type GameEvent,
 } from '@byabsayi/shared';
+import { isDeepStrictEqual } from 'node:util';
 import type { Action, EngineState } from '../src/engine/types.js';
+import { parseSavedRoom, type SavedRoom } from '../src/rooms/savedState.js';
 
 /** mulberry32: small, seedable and good enough to explore states reproducibly. */
 export function seededRandom(seed: number): () => number {
@@ -22,8 +24,24 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
+/** A room as it would be saved, with a seat token for everybody but the bots. */
+export function savedRoomOf(state: EngineState): SavedRoom {
+  const humans = state.players.filter((p) => !p.isBot);
+  return { creator: '192.0.2.1', tokens: Object.fromEntries(humans.map((p) => [p.id, `test-token-of-player-${p.id}`])), state };
+}
+
+/** Any state the engine produces has to come back from the save file exactly as it was. */
+export function checkSavable(state: EngineState): void {
+  const saved = savedRoomOf(state);
+  const parsed = parseSavedRoom(JSON.parse(JSON.stringify(saved)));
+  if ('problem' in parsed) throw new Error(`a real game would not be restored: ${parsed.problem}`);
+  if (!isDeepStrictEqual(parsed.room, saved)) throw new Error('saving changed the game');
+}
+
 /** Everything that must be true of any state the engine produces. */
 export function checkInvariants(state: EngineState): void {
+  // A sample, because it costs more than all the rest.
+  if (state.version % 100 === 0 || state.phase === 'GAME_OVER') checkSavable(state);
   const active = state.players.filter((p) => !p.bankrupt);
   if (state.phase !== 'MANAGE_PROPERTIES' && state.trades.length > 0) throw new Error(`open offers in ${state.phase}`);
   for (const player of state.players) {
@@ -54,7 +72,8 @@ export function checkInvariants(state: EngineState): void {
   if (cards.join() !== allCards.join()) throw new Error('cards were lost or duplicated');
 
   if (state.phase === 'GAME_OVER') {
-    if (active.length !== 1 || state.winnerId !== active[0]!.id || state.deadline || state.pending) throw new Error('bad game over');
+    if (active.length !== 1 || state.winnerId !== active[0]!.id || state.pending) throw new Error('bad game over');
+    if (state.deadline && state.players.find((p) => p.isHost)?.connected) throw new Error('a clock runs after the game');
     return;
   }
   if (active.length < 2) throw new Error('the game should have ended');

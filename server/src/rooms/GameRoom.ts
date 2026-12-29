@@ -1,8 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import type { Deadline, GameEvent, GameSettings, GameState, PlayerProfile } from '@byabsayi/shared';
+import type { Deadline, GameEvent, GameState, PlayerProfile } from '@byabsayi/shared';
 import { decide } from '../bots/decide.js';
 import { botTask, type BotTask } from '../bots/task.js';
-import { createGame } from '../engine/lobby.js';
 import { applyAction } from '../engine/reducer.js';
 import type {
   Action,
@@ -66,10 +65,17 @@ export class GameRoom {
   #state: EngineState;
   #closed = false;
 
-  constructor(code: string, settings: GameSettings, deps: RoomDeps) {
-    this.code = code;
+  /** `tokens` are the seats of a saved game, by player id. Call `resume` to let such a game go on. */
+  constructor(state: EngineState, deps: RoomDeps, tokens: Record<string, string> = {}) {
+    this.code = state.roomCode;
     this.#deps = deps;
-    this.#state = createGame({ roomCode: code, settings });
+    this.#state = state;
+    for (const [playerId, token] of Object.entries(tokens)) this.#seats.set(playerId, { token, socketId: null });
+  }
+
+  /** The whole game with its secrets, for the save file only. The state is never changed in place, so it may be kept. */
+  get saved(): { state: EngineState; tokens: Record<string, string> } {
+    return { state: this.#state, tokens: Object.fromEntries([...this.#seats].map(([playerId, seat]) => [playerId, seat.token])) };
   }
 
   get publicState(): GameState {
@@ -145,6 +151,18 @@ export class GameRoom {
     this.#dispatch({ type: 'SET_CONNECTED', playerId, connected: false });
   }
 
+  /**
+   * Carries on with a saved game. Everyone lost their connection when it was saved, so the clock stopped
+   * then, and the time since is given back once somebody returns.
+   */
+  resume(savedAt: number): void {
+    for (const player of this.#state.players) {
+      if (!player.isBot && player.connected) this.#dispatch({ type: 'SET_CONNECTED', playerId: player.id, connected: false }, savedAt);
+    }
+    this.#scheduleDeadline();
+    this.#scheduleBot();
+  }
+
   leave(playerId: string): void {
     this.#seats.delete(playerId);
     this.#dispatch({ type: 'FORFEIT', playerId });
@@ -168,9 +186,9 @@ export class GameRoom {
     return this.#state.players.some((p) => p.id === playerId && p.connected);
   }
 
-  #dispatch(action: Action): RuleFailure | null {
+  #dispatch(action: Action, now = Date.now()): RuleFailure | null {
     const { rng, durations, onUpdate } = this.#deps;
-    const result = applyAction(this.#state, action, { rng, durations, now: Date.now() });
+    const result = applyAction(this.#state, action, { rng, durations, now });
     if (result.error) return result.error;
     if (result.state === this.#state) return null;
 

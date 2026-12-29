@@ -1,6 +1,7 @@
 import {
   AVATARS,
   BOARD_SIZE,
+  isNameTooLong,
   MAX_CHAT_LENGTH,
   MAX_NAME_LENGTH,
   MAX_PLAYERS,
@@ -18,10 +19,10 @@ import { cleanText, hasVisibleCharacter, isBlank } from '../text.js';
  * Text cleaned before use. Cleaning can lengthen it, because some Bengali and Hindi letters have only a
  * two-character standard form, so what was typed within the limit is accepted.
  */
-const cleaned = (maxLength: number) =>
+const cleaned = (maxLength: number, isTooLong = (text: string): boolean => text.length > maxLength) =>
   z.string().transform((typed, context) => {
     const text = cleanText(typed);
-    if (Math.min(typed.length, text.length) <= maxLength) return text;
+    if (!isTooLong(typed) || !isTooLong(text)) return text;
     context.addIssue({ code: 'custom', message: `Use at most ${maxLength} characters.` });
     return z.NEVER;
   });
@@ -33,7 +34,7 @@ const roomCode = z
   .regex(new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`), 'That is not a valid room code');
 
 const profile = {
-  name: cleaned(MAX_NAME_LENGTH).refine(hasVisibleCharacter, 'Use at least one letter, number or emoji in your name.'),
+  name: cleaned(MAX_NAME_LENGTH, isNameTooLong).refine(hasVisibleCharacter, 'Use at least one letter, number or emoji in your name.'),
   avatar: z.enum(AVATARS),
   color: z.enum(PLAYER_COLORS),
 };

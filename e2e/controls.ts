@@ -4,7 +4,9 @@
  * dice are scripted, so every landing below is known.
  */
 import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BOARD, type GameState } from '@byabsayi/shared';
 import { chromium, type Page } from 'playwright-core';
@@ -41,6 +43,14 @@ await new Promise<void>((resolve) => app.http.listen(0, '127.0.0.1', resolve));
 const url = `http://127.0.0.1:${(app.http.address() as AddressInfo).port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', headless: true });
 const errors: string[] = [];
+const shots = process.env.E2E_SHOTS && join(process.env.E2E_SHOTS, 'controls');
+if (shots) mkdirSync(shots, { recursive: true });
+
+async function shoot(page: Page, name: string): Promise<void> {
+  if (!shots) return;
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+}
 
 async function openPage(): Promise<Page> {
   const context = await browser.newContext({ viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true });
@@ -64,29 +74,60 @@ async function until(what: string, condition: () => boolean): Promise<void> {
   throw new Error(`Timed out: ${what} (phase ${state().phase}, host at ${host().position}, cash ${host().cash})`);
 }
 
-async function join(page: Page, name: string, colour: RegExp, invite?: string): Promise<void> {
+async function enter(page: Page, name: string, colour: RegExp, invite?: string): Promise<void> {
   await page.goto(invite ? `${url}/?room=${invite}` : url);
   await page.getByLabel('Your name').fill(name);
   await page.getByRole('radio', { name: colour }).first().check({ force: true });
   await click(page, invite ? /^Join/ : 'Create room');
 }
 
+/** Opens the rules, reads to the end with the keyboard, and closes them, on this screen, on the narrowest phone and on a phone on its side. */
+async function readRules(page: Page, name: string): Promise<void> {
+  const original = page.viewportSize()!;
+  for (const [width, height] of [[original.width, original.height], [320, 568], [667, 375]] as const) {
+    await page.setViewportSize({ width, height });
+    const button = (await page.getByRole('button', { name: 'How to play' }).boundingBox())!;
+    assert.ok(button.x >= 0 && button.x + button.width <= width, 'How to play is off screen');
+    await shoot(page, `before-rules-${name}-${width}`);
+    await click(page, 'How to play');
+    const dialog = page.getByRole('dialog', { name: 'How to play' });
+    await dialog.getByRole('heading', { name: 'Winning' }).waitFor();
+    await dialog.getByText('Passing or landing on Start earns ₹2,000.').waitFor();
+    await shoot(page, `rules-${name}-${width}`);
+    const overflow = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('dialog, dialog [role=region]')].map((e) => e.scrollWidth - e.clientWidth));
+    assert.ok(overflow.every((extra) => extra === 0), `the rules scroll sideways: ${overflow}`);
+    await page.keyboard.press('End');
+    const last = dialog.getByText('only a visit');
+    for (let i = 0; i < 100 && ((await last.boundingBox())!.y + 10 > height); i++) await page.waitForTimeout(50);
+    assert.ok((await last.boundingBox())!.y < height, 'the end of the rules cannot be reached with the keyboard');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.ok(await page.evaluate(() => document.activeElement?.textContent === 'How to play' || document.activeElement?.getAttribute('aria-label') === 'How to play'), 'focus did not return to the button');
+  }
+  await page.setViewportSize(original);
+}
+
 try {
   const [asha, ravi] = [await openPage(), await openPage()];
-  await join(asha, 'Asha', /red/i);
+  await asha.goto(url);
+  await shoot(asha, 'home');
+  await readRules(asha, 'home');
+  await enter(asha, 'Asha', /red/i);
   await until('a room exists', () => app.rooms.size === 1);
   await asha.getByRole('button', { name: 'Leave room' }).waitFor();
   code = await asha.evaluate(() => (JSON.parse(localStorage.getItem('byabsayi.seat')!) as { roomCode: string }).roomCode);
 
-  await join(ravi, 'Ravi', /blue/i, code);
+  await enter(ravi, 'Ravi', /blue/i, code);
   await until('Ravi has joined', () => state().players.length === 2);
   await click(ravi, 'Leave room');
   await until('Ravi has left', () => state().players.length === 1);
   await ravi.getByLabel('Your name').waitFor();
-  await join(ravi, 'Ravi', /blue/i, code);
+  await enter(ravi, 'Ravi', /blue/i, code);
   await until('Ravi is back', () => state().players.length === 2);
   await asha.getByRole('button', { name: /^Start/ }).click();
   await until('the game starts', () => state().phase === 'ROLL_DICE');
+  await ravi.getByTestId('turn').waitFor();
+  await readRules(ravi, 'game');
 
   const roll = async (page: Page, a: number, b: number): Promise<void> => {
     dice.push(a, b);
@@ -123,7 +164,7 @@ try {
       await ravi.getByRole('list', { name: 'Players' }).getByRole('button').first().click();
       await click(ravi, 'Show on board');
       await ravi.locator('[data-tile="0"][data-dimmed]').waitFor();
-      assert.equal(await ravi.locator(`[data-tile="${host().position}"][data-dimmed]`).count(), 0, 'the tile for sale is dimmed');
+      assert.equal(await ravi.locator(`[data-tile="${host().position}"][data-dimmed]`).count(), 0, 'the tile being sold is dimmed');
       await ravi.keyboard.press('Escape');
     }
     await click(asha, /^Buy/);
@@ -209,8 +250,16 @@ try {
   assert.ok(await asha.getByRole('dialog').getByRole('button', { name: /Mortgage/ }).isDisabled(), 'cannot mortgage with a house');
   await press(/Sell building/, 250, () => patna().buildingLevel === 0);
   await press(/Mortgage/, 500, () => patna().mortgaged);
+  await asha.getByRole('dialog').getByText('You can redeem this for ₹550 now, before you end your turn.').waitFor();
+  await shoot(asha, 'mortgaged-deed');
+  await asha.keyboard.press('Escape');
+  await click(asha, 'Deeds');
+  await asha.locator('[data-deed="4"]').filter({ hasText: 'Redeem for ₹550' }).waitFor();
+  await shoot(asha, 'mortgaged-list');
+  await asha.locator('[data-deed="4"]').click();
   await press(/Redeem/, -550, () => !patna().mortgaged);
   await asha.keyboard.press('Escape');
+  await click(asha, 'Close drawer');
 
   const raviPasses = async (a: number, b: number): Promise<void> => {
     await click(asha, 'End turn');
@@ -251,6 +300,29 @@ try {
   await until('the fine frees Asha', () => !host().jail.inJail);
   assert.equal(beforeFine - host().cash, 500);
 
+  // Jail + 2 has the longest name on the board, which has to be readable in an auction on any phone.
+  await roll(asha, 1, 1);
+  await until('Asha can buy the Electricity Board', () => state().pending?.type === 'BUY_OR_AUCTION' && host().position === 11);
+  await click(asha, 'Send to auction');
+  for (const [width, height] of [[375, 667], [320, 568], [667, 375]] as const) {
+    await asha.setViewportSize({ width, height });
+    const heading = asha.getByRole('button', { name: 'Auction: State Electricity Board. See the deed.' }).getByText('State Electricity Board');
+    await heading.waitFor();
+    await shoot(asha, `auction-${width}`);
+    // Tight lines overflow by a few pixels. A hidden line is far more than that.
+    const cut = await heading.evaluate((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight + 8);
+    assert.equal(cut, false, `the name is cut off at ${width}x${height}`);
+    // Trial clicks: the controls below must still be in place and uncovered.
+    for (const name of ['Bid ₹100', 'Pass']) await asha.getByRole('button', { name, exact: true }).click({ trial: true });
+    const pass = (await asha.getByRole('button', { name: 'Pass', exact: true }).boundingBox())!;
+    const board = (await asha.locator('[data-tile="5"]').boundingBox())!;
+    assert.ok(pass.y + pass.height <= board.y, `the bidding controls run into the board at ${width}x${height}`);
+  }
+  await asha.setViewportSize({ width: 375, height: 667 });
+  await click(asha, 'Pass');
+  await click(ravi, 'Pass');
+  await until('nobody bought it', managing);
+
   await click(asha, 'Leave game');
   await asha.getByRole('dialog').getByRole('button', { name: 'Leave game' }).click();
   await until('Ravi wins', () => state().phase === 'GAME_OVER');
@@ -258,7 +330,7 @@ try {
   await asha.getByLabel('Your name').waitFor();
 
   assert.deepEqual(errors, []);
-  console.log('Passed: leave room, sell, redeem, jail card, jail fine, unsold deeds, show on board and leave game, with no console errors');
+  console.log('Passed: leave room, sell, redeem, jail card, jail fine, long names, rules, unsold deeds, show on board and leave game, with no console errors');
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
