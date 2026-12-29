@@ -44,6 +44,8 @@ export interface RateLimits {
   chat: RateLimit;
   /** Trade offers per player. */
   tradeProposals: RateLimit;
+  /** Players removed and changes of the game's length, together, per host. */
+  hostActions: RateLimit;
 }
 
 export const DEFAULT_RATE_LIMITS: RateLimits = {
@@ -52,6 +54,7 @@ export const DEFAULT_RATE_LIMITS: RateLimits = {
   rejoin: { max: 120, windowMs: 60_000 },
   chat: { max: 5, windowMs: 5_000 },
   tradeProposals: { max: 6, windowMs: 15_000 },
+  hostActions: { max: 20, windowMs: 10_000 },
 };
 
 export interface ConnectionLimits {

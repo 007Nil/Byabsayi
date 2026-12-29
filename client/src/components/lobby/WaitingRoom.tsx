@@ -1,18 +1,24 @@
-import { MIN_PLAYERS, type GameState, type Player } from '@byabsayi/shared';
+import { MIN_PLAYERS, SHORT_GAME_ROUNDS, type GameState, type Player } from '@byabsayi/shared';
 import { Bot, Check, Copy, Crown, Share2, X } from 'lucide-react';
 import { useState } from 'react';
 import { inviteLink } from '../../game/invite';
+import { mayRemove } from '../../game/removal';
 import { rupees } from '../../game/theme';
 import { leaveRoom, send } from '../../net/client';
 import { showToast } from '../../store';
+import { ConfirmRemoval } from '../hud/PlayerDialog';
 import { Button } from '../ui/Button';
+import { Choice, Choices } from '../ui/Choices';
 import { useAction } from '../board/actions/useAction';
 import { PlayerToken } from '../ui/PlayerToken';
 import { copyText } from './copyText';
 
 export function WaitingRoom({ game, me }: { game: GameState; me: Player }) {
   const [copied, setCopied] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const removing = game.players.find((p) => p.id === removingId);
   const { busy, run } = useAction();
+  const { roundLimit } = game.settings;
   const link = inviteLink(game.roomCode);
   const missing = MIN_PLAYERS - game.players.length;
   const host = game.players.find((p) => p.isHost);
@@ -39,6 +45,9 @@ export function WaitingRoom({ game, me }: { game: GameState; me: Player }) {
           <p className="text-ink-soft">
             {rupees(game.settings.startingCash)} each to start, up to {game.settings.maxPlayers} players
           </p>
+          <p className="text-ink-soft" role="status">
+            {roundLimit === null ? 'Played until one player is left' : `Short game: the richest after ${roundLimit} rounds wins`}
+          </p>
           <div className="mt-4 flex gap-3">
             <Button className="flex-1" onClick={() => void copy()}>
               {copied ? <Check size={18} aria-hidden /> : <Copy size={18} aria-hidden />}
@@ -56,6 +65,16 @@ export function WaitingRoom({ game, me }: { game: GameState; me: Player }) {
           </div>
         </section>
 
+        {me.isHost && (
+          <Choices legend="Length" className="grid-cols-2">
+            {([null, SHORT_GAME_ROUNDS] as const).map((limit) => (
+              <Choice key={limit} name="length" checked={roundLimit === limit} onSelect={() => run(() => send('room:setRoundLimit', { roundLimit: limit }))}>
+                {limit === null ? 'Full game' : `Short, ${limit} rounds`}
+              </Choice>
+            ))}
+          </Choices>
+        )}
+
         <ul className="space-y-2" aria-label="Seats">
           {game.players.map((player) => (
             <li key={player.id} className="flex min-h-14 items-center gap-3 rounded-xl bg-raised px-3">
@@ -69,6 +88,16 @@ export function WaitingRoom({ game, me }: { game: GameState; me: Player }) {
                 <span className="flex items-center gap-1 text-soft">
                   <Bot size={18} aria-hidden /> Bot
                 </span>
+              )}
+              {mayRemove(me, player) && (
+                <button
+                  type="button"
+                  aria-label={`Remove ${player.name}`}
+                  onClick={() => setRemovingId(player.id)}
+                  className="-mr-1.5 grid size-11 flex-none place-items-center rounded-lg text-soft hover:bg-line hover:text-paper"
+                >
+                  <X size={20} aria-hidden />
+                </button>
               )}
               {player.isBot && me.isHost && (
                 <button
@@ -121,6 +150,7 @@ export function WaitingRoom({ game, me }: { game: GameState; me: Player }) {
           Leave room
         </Button>
       </div>
+      {removing && mayRemove(me, removing) && <ConfirmRemoval game={game} player={removing} onClose={() => setRemovingId(null)} />}
     </main>
   );
 }

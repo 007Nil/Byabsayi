@@ -28,8 +28,9 @@ import {
   joinRoomSchema,
   proposeTradeSchema,
   rejoinRoomSchema,
-  removeBotSchema,
+  removeSeatSchema,
   respondTradeSchema,
+  roundLimitSchema,
   tileSchema,
 } from './validation.js';
 
@@ -56,6 +57,7 @@ type Reply = { ok: true; data?: unknown } | AckFailure;
 const fail = (code: ErrorCode, message: string): AckFailure => ({ ok: false, code, message });
 const NOT_IN_ROOM = fail('NOT_IN_ROOM', 'You are not in a room.');
 const RATE_LIMITED = fail('RATE_LIMITED', 'Too many attempts. Wait a moment and try again.');
+const REMOVED = fail('REMOVED', 'The host removed you from this room, so you cannot join it again.');
 const TOO_MANY_ROOMS = fail('RATE_LIMITED', 'Too many rooms are open from your network. Close one, or try again later.');
 
 function toReply(error: RuleFailure | null): Reply {
@@ -72,6 +74,7 @@ export function registerHandlers(io: GameServer, rooms: RoomManager, { limits, s
   const rejoins = new RateLimiter(limits.rejoin);
   const chatMessages = new RateLimiter(limits.chat);
   const tradeProposals = new RateLimiter(limits.tradeProposals);
+  const hostActions = new RateLimiter(limits.hostActions);
 
   io.on('connection', (socket) => {
     const address = clientAddress(socket.request, trustProxyHops);
@@ -175,10 +178,11 @@ export function registerHandlers(io: GameServer, rooms: RoomManager, { limits, s
       if (!joins.allow(address)) return RATE_LIMITED;
       if (boundSeat()) return fail('ALREADY_IN_ROOM', 'Leave your current room first.');
       const room = rooms.get(payload.roomCode);
-      return room ? enterRoom(room, payload) : fail('ROOM_NOT_FOUND', 'No room has that code.');
+      if (!room) return fail('ROOM_NOT_FOUND', 'No room has that code.');
+      return room.hasRemoved(payload.browserId) ? REMOVED : enterRoom(room, payload);
     });
 
-    on('room:rejoin', rejoinRoomSchema, ({ roomCode, playerToken }) => {
+    on('room:rejoin', rejoinRoomSchema, ({ roomCode, playerToken, browserId }) => {
       if (!rejoins.allow(address)) return RATE_LIMITED;
       const room = rooms.get(roomCode);
       if (!room) return fail('ROOM_NOT_FOUND', 'That room no longer exists.');
@@ -186,8 +190,8 @@ export function registerHandlers(io: GameServer, rooms: RoomManager, { limits, s
       if (current && !room.ownsToken(current.playerId, playerToken)) {
         return fail('ALREADY_IN_ROOM', 'Leave your current room first.');
       }
-      const rejoined = room.rejoin(playerToken, socket.id);
-      if (!rejoined) return fail('INVALID_TOKEN', 'That seat is no longer yours.');
+      const rejoined = room.rejoin(playerToken, socket.id, browserId);
+      if (!rejoined) return room.hasRemoved(browserId) ? REMOVED : fail('INVALID_TOKEN', 'That seat is no longer yours.');
       if (rejoined.replacedSocketId) releaseReplaced(io, rejoined.replacedSocketId, room.code);
       bind(room, rejoined.playerId);
       const update = gameUpdate(room, []);
@@ -208,7 +212,25 @@ export function registerHandlers(io: GameServer, rooms: RoomManager, { limits, s
       const seat = boundSeat();
       return seat ? toReply(seat.room.addBot(seat.playerId)) : NOT_IN_ROOM;
     });
-    onIntent('room:removeBot', removeBotSchema, (playerId, bot) => ({ type: 'REMOVE_BOT', playerId, botId: bot.playerId }));
+    onIntent('room:removeBot', removeSeatSchema, (playerId, bot) => ({ type: 'REMOVE_BOT', playerId, botId: bot.playerId }));
+
+    /** What only the host may do to the others. Counted per seat, so reconnecting does not reset the limit. */
+    function onHostAction<Schema extends z.ZodType>(
+      event: keyof ClientToServerEvents,
+      schema: Schema,
+      act: (room: GameRoom, playerId: string, payload: z.output<Schema>) => RuleFailure | null,
+    ): void {
+      on(event, schema, (payload) => {
+        const seat = boundSeat();
+        if (!seat) return NOT_IN_ROOM;
+        if (!hostActions.allow(`${seat.room.code}:${seat.playerId}`)) return RATE_LIMITED;
+        return toReply(act(seat.room, seat.playerId, payload));
+      });
+    }
+    onHostAction('room:setRoundLimit', roundLimitSchema, (room, playerId, { roundLimit }) => room.perform({ type: 'SET_ROUND_LIMIT', playerId, roundLimit }));
+    onHostAction('room:removePlayer', removeSeatSchema, (room, playerId, target) =>
+      room.removePlayer(playerId, target.playerId, (socketId) => releaseRemoved(io, socketId, room.code)),
+    );
 
     onIntent('room:start', emptySchema, (playerId) => ({ type: 'START', playerId }));
     onIntent('room:rematch', emptySchema, (playerId) => ({ type: 'REMATCH', playerId }));
@@ -267,11 +289,20 @@ export function releaseRoom(io: GameServer, roomCode: string, reason?: RoomClose
   io.socketsLeave(roomCode);
 }
 
-/** Tells an older connection that its seat moved to a newer one, and detaches it from the room. */
+/** Takes one connection out of a room, which goes on without it. */
+function detach(io: GameServer, socketId: string, roomCode: string): GameSocket | undefined {
+  const socket: GameSocket | undefined = io.sockets.sockets.get(socketId);
+  socket?.data.unseat?.();
+  void socket?.leave(roomCode);
+  return socket;
+}
+
+/** Tells an older connection that its seat moved to a newer one. */
 function releaseReplaced(io: GameServer, socketId: string, roomCode: string): void {
-  const old: GameSocket | undefined = io.sockets.sockets.get(socketId);
-  if (!old) return;
-  old.data.unseat?.();
-  void old.leave(roomCode);
-  old.emit('session:replaced');
+  detach(io, socketId, roomCode)?.emit('session:replaced');
+}
+
+/** Tells a player that the host removed them. */
+function releaseRemoved(io: GameServer, socketId: string, roomCode: string): void {
+  detach(io, socketId, roomCode)?.emit('room:closed', 'REMOVED');
 }

@@ -1,6 +1,7 @@
 import {
   BUILDING_POOL,
   citiesInGroup,
+  COLOR_GROUPS,
   DECKS,
   LOG_LIMIT,
   OWNABLE_TILES,
@@ -27,7 +28,13 @@ export function seededRandom(seed: number): () => number {
 /** A room as it would be saved, with a seat token for everybody but the bots. */
 export function savedRoomOf(state: EngineState): SavedRoom {
   const humans = state.players.filter((p) => !p.isBot);
-  return { creator: '192.0.2.1', tokens: Object.fromEntries(humans.map((p) => [p.id, `test-token-of-player-${p.id}`])), state };
+  return {
+    creator: '192.0.2.1',
+    tokens: Object.fromEntries(humans.map((p) => [p.id, `test-token-of-player-${p.id}`])),
+    browsers: Object.fromEntries(humans.map((p, i) => [p.id, i.toString(16).repeat(32)])),
+    removed: ['f'.repeat(32)],
+    state,
+  };
 }
 
 /** Any state the engine produces has to come back from the save file exactly as it was. */
@@ -38,11 +45,26 @@ export function checkSavable(state: EngineState): void {
   if (!isDeepStrictEqual(parsed.room, saved)) throw new Error('saving changed the game');
 }
 
+/** Counted apart from the rules under test: what was paid for everything, less what mortgages owe. */
+function wealthOnTheBoard(state: EngineState, playerId: string): number {
+  let wealth = state.players.find((p) => p.id === playerId)!.cash;
+  for (const tile of OWNABLE_TILES) {
+    const { ownerId, buildingLevel, mortgaged } = state.properties[tile.id]!;
+    if (ownerId !== playerId) continue;
+    wealth += tile.price - (mortgaged ? tile.mortgageValue + Math.ceil(tile.mortgageValue / 10) : 0);
+    if (tile.type !== 'CITY') continue;
+    const { house, factory, hotel } = COLOR_GROUPS[tile.group];
+    wealth += Math.min(buildingLevel, 3) * house + (buildingLevel >= 4 ? factory : 0) + (buildingLevel === 5 ? hotel : 0);
+  }
+  return wealth;
+}
+
 /** Everything that must be true of any state the engine produces. */
 export function checkInvariants(state: EngineState): void {
   // A sample, because it costs more than all the rest.
   if (state.version % 100 === 0 || state.phase === 'GAME_OVER') checkSavable(state);
   const active = state.players.filter((p) => !p.bankrupt);
+  if (state.phase !== 'LOBBY' && (state.round < 1 || state.round > (state.settings.roundLimit ?? Infinity))) throw new Error(`round ${state.round}`);
   if (state.phase !== 'MANAGE_PROPERTIES' && state.trades.length > 0) throw new Error(`open offers in ${state.phase}`);
   for (const player of state.players) {
     if (!Number.isInteger(player.cash) || player.cash < 0) throw new Error(`${player.id} has cash ${player.cash}`);
@@ -72,7 +94,11 @@ export function checkInvariants(state: EngineState): void {
   if (cards.join() !== allCards.join()) throw new Error('cards were lost or duplicated');
 
   if (state.phase === 'GAME_OVER') {
-    if (active.length !== 1 || state.winnerId !== active[0]!.id || state.pending) throw new Error('bad game over');
+    const byWealth = active.length > 1;
+    if (byWealth && (state.settings.roundLimit === null || state.round !== state.settings.roundLimit)) throw new Error('the game ended too early');
+    if (active.length === 0 || state.players.find((p) => p.place === 1)?.id !== state.winnerId || state.pending) throw new Error('bad game over');
+    const ranking = [...active].sort((a, b) => a.place! - b.place!).map((p) => wealthOnTheBoard(state, p.id));
+    if (ranking.some((wealth, i) => i > 0 && wealth > ranking[i - 1]!)) throw new Error(`the ranking is wrong: ${ranking.join()}`);
     if (state.deadline && state.players.find((p) => p.isHost)?.connected) throw new Error('a clock runs after the game');
     return;
   }

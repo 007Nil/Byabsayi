@@ -12,12 +12,14 @@ import {
   PLAYER_COLORS,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
+  SHORT_GAME_ROUNDS,
   STARTING_CASH_OPTIONS,
   type Card,
   type DeckName,
 } from '@byabsayi/shared';
 import { z } from 'zod';
 import type { EngineState } from '../engine/types.js';
+import { BROWSER_ID, MAX_REMOVED } from './browserId.js';
 
 /*
  * What a saved game must look like before the engine may continue it. The schema covers the shape and
@@ -88,10 +90,15 @@ const pending = z.discriminatedUnion('type', [
 const tradeSide = z.object({ cash: count, tileIds: z.array(tileId).max(OWNABLE_TILES.length), jailFreeCards: count });
 const die = z.int().min(1).max(6);
 
-const engineState = z.object({
+const engineShape = z.object({
   roomCode: z.string().regex(new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`)),
   version: count,
-  settings: z.object({ startingCash: z.literal(STARTING_CASH_OPTIONS), maxPlayers: z.int().min(MIN_PLAYERS).max(MAX_PLAYERS) }),
+  settings: z.object({
+    startingCash: z.literal(STARTING_CASH_OPTIONS),
+    maxPlayers: z.int().min(MIN_PLAYERS).max(MAX_PLAYERS),
+    // Files from before short games existed have neither this nor `round`.
+    roundLimit: z.literal(SHORT_GAME_ROUNDS).nullable().default(null),
+  }),
   phase: z.enum(['LOBBY', 'ROLL_DICE', 'MOVING', 'ACTION_REQUIRED', 'MANAGE_PROPERTIES', 'GAME_OVER']),
   pending: pending.nullable(),
   players: z.array(player).min(1).max(MAX_PLAYERS),
@@ -99,6 +106,7 @@ const engineState = z.object({
   dice: z.tuple([die, die]).nullable(),
   doublesCount: count,
   turn: count,
+  round: count.optional(),
   properties: z.record(
     z.string(),
     z.object({ ownerId: id.nullable(), buildingLevel: z.int().min(0).max(HOTEL_LEVEL), mortgaged: z.boolean() }),
@@ -118,7 +126,18 @@ const engineState = z.object({
     tradeSeq: count,
     pausedAt: time.nullable(),
   }),
-}) satisfies z.ZodType<EngineState>;
+});
+
+/**
+ * Such a game is in no earlier round than this, and in exactly this one if nobody has gone out. Without a
+ * limit nothing depends on it.
+ */
+const earliestRound = (turn: number, seats: number): number => Math.ceil(turn / seats);
+
+const engineState = engineShape.transform((state) => ({
+  ...state,
+  round: state.round ?? earliestRound(state.turn, state.players.length),
+})) satisfies z.ZodType<EngineState>;
 
 /** Everything needed to carry on with one room. */
 export interface SavedRoom {
@@ -126,19 +145,28 @@ export interface SavedRoom {
   creator: string;
   /** Seat tokens by player id. */
   tokens: Record<string, string>;
+  /** Browser ids by player id, for the seats where they are known. */
+  browsers: Record<string, string>;
+  /** Browser ids of those the host removed. */
+  removed: string[];
   state: EngineState;
 }
+
+const browser = z.string().regex(BROWSER_ID);
 
 const savedRoom = z.object({
   creator: z.string().min(1).max(100),
   tokens: z.record(id, z.string().min(20).max(200)),
+  // Missing in files from before players could be removed.
+  browsers: z.record(id, browser).default({}),
+  removed: z.array(browser).max(MAX_REMOVED).default([]),
   state: engineState,
 }) satisfies z.ZodType<SavedRoom>;
 
 const isUnique = (values: readonly unknown[]): boolean => new Set(values).size === values.length;
 
 /** What the engine relies on and the saved state breaks, or null if there is nothing. */
-function inconsistency({ tokens, state }: SavedRoom): string | null {
+function inconsistency({ tokens, browsers, state }: SavedRoom): string | null {
   const { players, phase, properties, secret } = state;
   const find = (playerId: string | null) => players.find((p) => p.id === playerId);
   const areActive = (ids: string[]): boolean => ids.every((playerId) => find(playerId)?.bankrupt === false);
@@ -146,6 +174,7 @@ function inconsistency({ tokens, state }: SavedRoom): string | null {
   if (!isUnique(players.map((p) => p.id))) return 'two players share an id';
   if (Object.keys(tokens).length === 0 || !isUnique(Object.values(tokens))) return 'seat tokens are missing or repeated';
   if (Object.keys(tokens).some((playerId) => find(playerId)?.isBot !== false)) return 'a seat token belongs to nobody';
+  if (Object.keys(browsers).some((playerId) => tokens[playerId] === undefined)) return 'a browser is known for a seat without a token';
   if (players.filter((p) => p.isHost).length > 1) return 'there are two hosts';
 
   if (Object.keys(properties).length !== OWNABLE_TILES.length) return 'deeds are missing';
@@ -164,10 +193,18 @@ function inconsistency({ tokens, state }: SavedRoom): string | null {
   if (!isUnique([...CHANCE, ...COMMUNITY_CHEST, ...Object.values(held).flat()])) return 'a card exists twice';
   if (players.some((p) => (held[p.id] ?? []).length !== p.jailFreeCards)) return 'jail-free cards do not add up';
 
+  const { round, turn, settings } = state;
+  if (phase === 'LOBBY' ? round !== 0 : round < earliestRound(turn, players.length) || round > turn) return 'the round does not fit the turn';
+  if (settings.roundLimit !== null && round > settings.roundLimit) return 'the game went on after its last round';
+
   if (phase === 'LOBBY') return state.pending || state.currentPlayerId !== null || state.trades.length > 0 ? 'the lobby is in play' : null;
   if (!find(state.currentPlayerId)) return 'nobody has the turn';
-  if (phase === 'GAME_OVER') return !find(state.winnerId) || state.pending || state.trades.length > 0 ? 'the game is not really over' : null;
-  if (players.filter((p) => !p.bankrupt).length < 2) return 'too few players are left';
+  const active = players.filter((p) => !p.bankrupt);
+  if (phase === 'GAME_OVER') {
+    if (find(state.winnerId)?.bankrupt !== false || state.pending || state.trades.length > 0) return 'the game is not really over';
+    return active.length > 1 && round !== settings.roundLimit ? 'the game ended with several players left' : null;
+  }
+  if (active.length < 2) return 'too few players are left';
   if ((phase === 'ACTION_REQUIRED') !== (state.pending !== null)) return `the pending action does not fit ${phase}`;
 
   const { pending } = state;

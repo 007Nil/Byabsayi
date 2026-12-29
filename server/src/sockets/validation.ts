@@ -10,9 +10,11 @@ import {
   PLAYER_COLORS,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
+  SHORT_GAME_ROUNDS,
   STARTING_CASH_OPTIONS,
 } from '@byabsayi/shared';
 import { z } from 'zod';
+import { BROWSER_ID } from '../rooms/browserId.js';
 import { cleanText, hasVisibleCharacter, isBlank } from '../text.js';
 
 /**
@@ -33,10 +35,13 @@ const roomCode = z
   .toUpperCase()
   .regex(new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`), 'That is not a valid room code');
 
+const browserId = z.string().regex(BROWSER_ID, 'That is not a valid browser id').optional();
+
 const profile = {
   name: cleaned(MAX_NAME_LENGTH, isNameTooLong).refine(hasVisibleCharacter, 'Use at least one letter, number or emoji in your name.'),
   avatar: z.enum(AVATARS),
   color: z.enum(PLAYER_COLORS),
+  browserId,
 };
 
 const tileId = z.int().min(0).max(BOARD_SIZE - 1);
@@ -49,7 +54,7 @@ export const createRoomSchema = z.object({
   }),
 });
 export const joinRoomSchema = z.object({ ...profile, roomCode });
-export const rejoinRoomSchema = z.object({ roomCode, playerToken: z.string().min(1).max(200) });
+export const rejoinRoomSchema = z.object({ roomCode, playerToken: z.string().min(1).max(200), browserId });
 export const tileSchema = z.object({ tileId });
 export const bidSchema = z.object({ tileId, amount: z.int().positive() });
 
@@ -66,7 +71,9 @@ const tradeSide = z.object({
 export const proposeTradeSchema = z.object({ toId: seatId, give: tradeSide, receive: tradeSide, counterTo: tradeId.optional() });
 export const respondTradeSchema = z.object({ tradeId, accept: z.boolean() });
 export const cancelTradeSchema = z.object({ tradeId });
-export const removeBotSchema = z.object({ playerId: seatId });
+/** Whom the host removes: a bot or a person. */
+export const removeSeatSchema = z.object({ playerId: seatId });
+export const roundLimitSchema = z.object({ roundLimit: z.literal(SHORT_GAME_ROUNDS).nullable() });
 
 export const chatSchema = z.object({ text: cleaned(MAX_CHAT_LENGTH).refine((text) => !isBlank(text), 'Write a message first.') });
 /** Events without a payload. Whatever a client sends anyway is ignored. */

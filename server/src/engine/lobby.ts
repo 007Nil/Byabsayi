@@ -8,23 +8,25 @@ import {
   type GameState,
   type Player,
   type PlayerColor,
+  type RoundLimit,
 } from '@byabsayi/shared';
 import { nameKey } from '../text.js';
 import { shuffledDeck } from './cards.js';
 import { emit, log, type Ctx } from './context.js';
-import { beginTurn } from './turn.js';
+import { beginRound } from './turn.js';
 import { RuleError, type EngineState, type NewGame } from './types.js';
 
 export function createGame({ roomCode, settings }: NewGame): EngineState {
   return {
     roomCode,
     version: 0,
-    settings: { ...settings },
+    settings: { roundLimit: null, ...settings },
     phase: 'LOBBY',
     pending: null,
     players: [],
     currentPlayerId: null,
     turn: 0,
+    round: 0,
     dice: null,
     doublesCount: 0,
     properties: Object.fromEntries(
@@ -99,9 +101,9 @@ const BOT_NAMES = [
   'Tanvi', 'Vikram', 'Zoya',
 ];
 
-function requireHostInLobby(state: EngineState, player: Player): void {
+function requireHostInLobby(state: EngineState, player: Player, toDo = 'add or remove bots'): void {
   if (state.phase !== 'LOBBY') throw new RuleError('GAME_IN_PROGRESS', 'This game has already started.');
-  if (!player.isHost) throw new RuleError('NOT_HOST', 'Only the host can add or remove bots.');
+  if (!player.isHost) throw new RuleError('NOT_HOST', `Only the host can ${toDo}.`);
 }
 
 export function addBot(ctx: Ctx, host: Player, botId: string): void {
@@ -126,6 +128,12 @@ export function removeBot(ctx: Ctx, host: Player, botId: string): void {
   const bot = ctx.state.players.find((p) => p.id === botId);
   if (!bot?.isBot) throw new RuleError('NOT_ALLOWED', 'That seat is not a bot.');
   removeFromLobby(ctx, bot);
+}
+
+export function setRoundLimit(ctx: Ctx, host: Player, roundLimit: RoundLimit): void {
+  requireHostInLobby(ctx.state, host, 'choose the length of the game');
+  ctx.state.settings.roundLimit = roundLimit;
+  emit(ctx, { type: 'SETTINGS_CHANGED' });
 }
 
 export function removeFromLobby(ctx: Ctx, player: Player): void {
@@ -169,5 +177,5 @@ export function startGame(ctx: Ctx, player: Player): void {
   };
   emit(ctx, { type: 'GAME_STARTED' });
   log(ctx, 'The game has started.');
-  beginTurn(ctx, first);
+  beginRound(ctx, first);
 }

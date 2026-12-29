@@ -1,17 +1,14 @@
 import { getTile, type GameState, type Player } from '@byabsayi/shared';
 import { useEffect, useState } from 'react';
-import { tradePartners } from '../../game/trade';
-import { draftTrade, openTile, setSpotlight, showOnBoard, useStore } from '../../store';
+import { mayRemove } from '../../game/removal';
+import { openTile, setSpotlight, useStore } from '../../store';
 import { Board } from '../board/Board';
 import { DeedDialog } from '../board/DeedDialog';
 import { TradeBuilder } from '../trade/TradeBuilder';
-import { Button } from '../ui/Button';
-import { Dialog } from '../ui/Dialog';
-import { PlayerToken } from '../ui/PlayerToken';
-import { useMediaQuery } from '../ui/hooks';
-import { DeedList } from './DeedList';
+import { useMediaQuery, useWakeLock } from '../ui/hooks';
 import { Feed } from './Feed';
 import { Drawer, SidePanel } from './Panels';
+import { ConfirmRemoval, PlayerDialog } from './PlayerDialog';
 import { PlayerStrip } from './PlayerList';
 import { TopBar } from './TopBar';
 
@@ -40,7 +37,10 @@ export function GameScreen({ game, me }: { game: GameState; me: Player }) {
   const tradeDraft = useStore((s) => s.tradeDraft);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = game.players.find((p) => p.id === selectedId);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const removing = game.players.find((p) => p.id === removingId);
   useSpotlightEnd();
+  useWakeLock(game.phase !== 'GAME_OVER');
 
   return (
     <>
@@ -88,40 +88,18 @@ export function GameScreen({ game, me }: { game: GameState; me: Player }) {
       )}
 
       {selected && (
-        <Dialog label={`${selected.name}’s deeds`} onClose={() => setSelectedId(null)}>
-          <h2 className="flex min-h-14 items-center gap-3 px-4 pt-2 pr-14 font-display text-xl font-bold">
-            <PlayerToken player={selected} className="size-8 text-lg" />
-            <span className="truncate">{selected.id === me.id ? 'My deeds' : selected.name}</span>
-          </h2>
-          <DeedList game={game} player={selected} isMe={selected.id === me.id} />
-          {Object.values(game.properties).some((p) => p.ownerId === selected.id) && (
-            <div className="px-3 pb-3">
-              <Button
-                className="w-full"
-                onClick={() => {
-                  setSelectedId(null);
-                  showOnBoard(selected.id);
-                }}
-              >
-                Show on board
-              </Button>
-            </div>
-          )}
-          {selected.connected && tradePartners(game, me).includes(selected) && (
-            <div className="px-3 pb-3">
-              <Button
-                className="w-full"
-                onClick={() => {
-                  setSelectedId(null);
-                  draftTrade({ toId: selected.id, counterTo: null });
-                }}
-              >
-                Offer {selected.name} a trade
-              </Button>
-            </div>
-          )}
-        </Dialog>
+        <PlayerDialog
+          game={game}
+          me={me}
+          player={selected}
+          onClose={() => setSelectedId(null)}
+          onRemove={() => {
+            setSelectedId(null);
+            setRemovingId(selected.id);
+          }}
+        />
       )}
+      {removing && mayRemove(me, removing) && <ConfirmRemoval game={game} player={removing} onClose={() => setRemovingId(null)} />}
       {tradeDraft && <TradeBuilder key={tradeDraft.counterTo?.id ?? 'new'} game={game} me={me} draft={tradeDraft} />}
       {tileId !== null && <DeedDialog key={tileId} tile={getTile(tileId)} game={game} me={me} onClose={() => openTile(null)} />}
     </>

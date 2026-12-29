@@ -110,6 +110,18 @@ export function cancelTrade(ctx: Ctx, player: Player, tradeId: string): void {
   log(ctx, `${player.name} withdrew the offer to ${nameOf(ctx, trade.toId)}.`);
 }
 
+/** Ends every offer to or from a player who is no longer there to stand by it. */
+export function cancelOffersOf(ctx: Ctx, player: Player): void {
+  for (const trade of ctx.state.trades.filter((open) => open.fromId === player.id || open.toId === player.id)) {
+    lapse(ctx, trade, 'PLAYER_LEFT');
+  }
+}
+
+function lapse(ctx: Ctx, trade: TradeOffer, reason: TradeEndReason): void {
+  cancelOffer(ctx, trade, reason);
+  log(ctx, `The offer from ${nameOf(ctx, trade.fromId)} to ${nameOf(ctx, trade.toId)} lapsed.`);
+}
+
 /**
  * Runs after every action, so an open offer always means what it meant when it was made: it ends with
  * the step, with either player, and as soon as anything it promises changes.
@@ -118,9 +130,7 @@ export function dropLapsedOffers(ctx: Ctx, before: EngineState): void {
   const { state } = ctx;
   for (const trade of [...state.trades]) {
     const reason = lapseReason(state, before, trade);
-    if (!reason) continue;
-    cancelOffer(ctx, trade, reason);
-    log(ctx, `The offer from ${nameOf(ctx, trade.fromId)} to ${nameOf(ctx, trade.toId)} lapsed.`);
+    if (reason) lapse(ctx, trade, reason);
   }
 }
 

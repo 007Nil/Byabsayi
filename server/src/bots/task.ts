@@ -12,8 +12,8 @@ export interface BotTask {
 
 /** Which bots are expected to do something now, or null if it is up to people or the clock. */
 export function botTask(state: GameState): BotTask | null {
-  // No deadline means the game is over or paused.
-  if (!state.deadline || state.phase === 'LOBBY' || state.phase === 'MOVING') return null;
+  // No deadline means that the game is paused, or over with nothing left to wait for.
+  if (!state.deadline || state.phase === 'LOBBY' || state.phase === 'MOVING' || state.phase === 'GAME_OVER') return null;
   const bots = state.players.filter((p) => p.isBot && !p.bankrupt).map((p) => p.id);
   const task = (topic: string, botIds: string[], awaitingAnswer = false): BotTask | null =>
     botIds.length > 0 ? { key: `${state.turn}:${state.phase}:${topic}`, botIds, awaitingAnswer } : null;

@@ -10,6 +10,7 @@ import {
   transferJailCards,
   type Ctx,
 } from './context.js';
+import { endWithLastPlayer } from './gameOver.js';
 
 /**
  * Removes a player from play and hands their assets to the creditor. Returns true if that ended
@@ -41,12 +42,7 @@ export function eliminatePlayer(ctx: Ctx, player: Player, creditorId: PartyId): 
 
   const [winner, ...others] = activePlayers(state);
   if (!winner || others.length > 0) return false;
-  state.phase = 'GAME_OVER';
-  state.pending = null;
-  state.winnerId = winner.id;
-  winner.place = 1;
-  emit(ctx, { type: 'GAME_OVER', winnerId: winner.id });
-  log(ctx, `${winner.name} wins the game!`);
+  endWithLastPlayer(ctx, winner);
   return true;
 }
 

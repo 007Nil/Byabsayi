@@ -3,6 +3,8 @@ import { AVATARS, PLAYER_COLORS, type ChatMessage, type PlayerProfile, type Seat
 const SEAT_KEY = 'byabsayi.seat';
 const PROFILE_KEY = 'byabsayi.profile';
 const MUTED_KEY = 'byabsayi.muted';
+const MUTED_PLAYERS_KEY = 'byabsayi.mutedPlayers';
+const BROWSER_KEY = 'byabsayi.browser';
 /** These two belong to one tab, so they are kept in its session. */
 const RELOADED_KEY = 'byabsayi.reloadedFor';
 const CHAT_KEY = 'byabsayi.chat';
@@ -43,6 +45,25 @@ export const saveProfile = (profile: PlayerProfile): void => write(PROFILE_KEY, 
 
 export const loadMuted = (): boolean => read(MUTED_KEY) === true;
 export const saveMuted = (muted: boolean): void => write(MUTED_KEY, muted);
+
+/** Whose chat this player hid, in the last room where they did. */
+export function loadMutedPlayers(roomCode: string): string[] {
+  const saved = read(MUTED_PLAYERS_KEY) as { roomCode?: unknown; ids?: unknown } | null;
+  return saved?.roomCode === roomCode && Array.isArray(saved.ids) ? saved.ids.filter((id) => typeof id === 'string') : [];
+}
+export const saveMutedPlayers = (roomCode: string, ids: string[]): void => write(MUTED_PLAYERS_KEY, { roomCode, ids });
+
+let browser: string | null = null;
+
+/** A random name for this browser, so that a room can recognise a player its host removed. */
+export function browserId(): string {
+  const saved = browser ?? read(BROWSER_KEY);
+  if (typeof saved === 'string' && /^[0-9a-f]{32}$/.test(saved)) return (browser = saved);
+  // Not randomUUID, which is missing on a page without HTTPS.
+  browser = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  write(BROWSER_KEY, browser);
+  return browser;
+}
 
 const session = (): Storage => sessionStorage;
 

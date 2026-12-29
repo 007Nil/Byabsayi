@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import type { Deadline, GameEvent, GameState, PlayerProfile } from '@byabsayi/shared';
+import type { BrowserIdentity, Deadline, GameEvent, GameState, PlayerProfile } from '@byabsayi/shared';
 import { decide } from '../bots/decide.js';
 import { botTask, type BotTask } from '../bots/task.js';
 import { applyAction } from '../engine/reducer.js';
@@ -12,6 +12,8 @@ import type {
   Rng,
   RuleFailure,
 } from '../engine/types.js';
+import { MAX_REMOVED } from './browserId.js';
+import type { SavedRoom } from './savedState.js';
 import { toPublicState } from './serialize.js';
 import { SingleTimer } from './timers.js';
 
@@ -19,6 +21,8 @@ interface Seat {
   token: string;
   /** The one connection that currently controls this seat. */
   socketId: string | null;
+  /** Recognises the player if the host removes them. Null for pages that do not say. */
+  browserId: string | null;
 }
 
 export interface BotTiming {
@@ -58,6 +62,8 @@ export class GameRoom {
   readonly code: string;
   readonly #deps: RoomDeps;
   readonly #seats = new Map<string, Seat>();
+  /** Browser ids of those the host removed, who may not come back. */
+  readonly #removed: string[];
   readonly #timer = new SingleTimer();
   readonly #botTimer = new SingleTimer();
   /** What the bot timer is running for, or null when it is not running. */
@@ -65,17 +71,26 @@ export class GameRoom {
   #state: EngineState;
   #closed = false;
 
-  /** `tokens` are the seats of a saved game, by player id. Call `resume` to let such a game go on. */
-  constructor(state: EngineState, deps: RoomDeps, tokens: Record<string, string> = {}) {
+  /** `saved` has the seats of a saved game. Call `resume` to let such a game go on. */
+  constructor(state: EngineState, deps: RoomDeps, saved?: Pick<SavedRoom, 'tokens' | 'browsers' | 'removed'>) {
     this.code = state.roomCode;
     this.#deps = deps;
     this.#state = state;
-    for (const [playerId, token] of Object.entries(tokens)) this.#seats.set(playerId, { token, socketId: null });
+    this.#removed = [...(saved?.removed ?? [])];
+    for (const [playerId, token] of Object.entries(saved?.tokens ?? {})) {
+      this.#seats.set(playerId, { token, socketId: null, browserId: saved?.browsers[playerId] ?? null });
+    }
   }
 
   /** The whole game with its secrets, for the save file only. The state is never changed in place, so it may be kept. */
-  get saved(): { state: EngineState; tokens: Record<string, string> } {
-    return { state: this.#state, tokens: Object.fromEntries([...this.#seats].map(([playerId, seat]) => [playerId, seat.token])) };
+  get saved(): Omit<SavedRoom, 'creator'> {
+    const seats = [...this.#seats];
+    return {
+      state: this.#state,
+      tokens: Object.fromEntries(seats.map(([playerId, seat]) => [playerId, seat.token])),
+      browsers: Object.fromEntries(seats.flatMap(([playerId, { browserId }]) => (browserId === null ? [] : [[playerId, browserId]]))),
+      removed: [...this.#removed],
+    };
   }
 
   get publicState(): GameState {
@@ -111,11 +126,16 @@ export class GameRoom {
     return seat !== undefined && tokensMatch(seat.token, playerToken);
   }
 
-  join(profile: PlayerProfile, socketId: string): { playerId: string; playerToken: string } | { error: RuleFailure } {
+  /** Whether the host removed a player who used this browser. */
+  hasRemoved(browserId: string | undefined): boolean {
+    return browserId !== undefined && this.#removed.includes(browserId);
+  }
+
+  join(profile: PlayerProfile & BrowserIdentity, socketId: string): { playerId: string; playerToken: string } | { error: RuleFailure } {
     const playerId = randomBytes(8).toString('hex');
     const playerToken = randomBytes(TOKEN_BYTES).toString('base64url');
-    this.#seats.set(playerId, { token: playerToken, socketId });
-    const { name, avatar, color } = profile;
+    const { name, avatar, color, browserId = null } = profile;
+    this.#seats.set(playerId, { token: playerToken, socketId, browserId });
     let error: RuleFailure | null;
     try {
       error = this.#dispatch({ type: 'ADD_PLAYER', playerId, name, avatar, color });
@@ -132,11 +152,12 @@ export class GameRoom {
   }
 
   /** Rebinds a seat to a new connection. Returns the connection it displaced, if any. */
-  rejoin(playerToken: string, socketId: string): { playerId: string; replacedSocketId: string | null } | null {
+  rejoin(playerToken: string, socketId: string, browserId?: string): { playerId: string; replacedSocketId: string | null } | null {
     for (const [playerId, seat] of this.#seats) {
       if (!tokensMatch(seat.token, playerToken)) continue;
       const replacedSocketId = seat.socketId === socketId ? null : seat.socketId;
       seat.socketId = socketId;
+      seat.browserId = browserId ?? seat.browserId;
       if (!this.#isConnected(playerId)) this.#dispatch({ type: 'SET_CONNECTED', playerId, connected: true });
       return { playerId, replacedSocketId };
     }
@@ -168,6 +189,21 @@ export class GameRoom {
     this.#dispatch({ type: 'FORFEIT', playerId });
   }
 
+  /**
+   * The host sends somebody away. Their seat is taken from them before anyone hears of it: `release` gets
+   * the connection that controlled it, if there was one.
+   */
+  removePlayer(hostId: string, targetId: string, release: (socketId: string) => void): RuleFailure | null {
+    return this.#dispatch({ type: 'REMOVE_PLAYER', playerId: hostId, targetId }, Date.now(), () => {
+      const seat = this.#seats.get(targetId);
+      if (!seat) return;
+      this.#seats.delete(targetId);
+      if (seat.browserId !== null && !this.#removed.includes(seat.browserId)) this.#removed.push(seat.browserId);
+      if (this.#removed.length > MAX_REMOVED) this.#removed.shift();
+      if (seat.socketId !== null) release(seat.socketId);
+    });
+  }
+
   addBot(hostId: string): RuleFailure | null {
     return this.#dispatch({ type: 'ADD_BOT', playerId: hostId, botId: randomBytes(8).toString('hex') });
   }
@@ -186,13 +222,15 @@ export class GameRoom {
     return this.#state.players.some((p) => p.id === playerId && p.connected);
   }
 
-  #dispatch(action: Action, now = Date.now()): RuleFailure | null {
+  /** `onAccepted` runs before anybody is told of the change. */
+  #dispatch(action: Action, now = Date.now(), onAccepted?: () => void): RuleFailure | null {
     const { rng, durations, onUpdate } = this.#deps;
     const result = applyAction(this.#state, action, { rng, durations, now });
     if (result.error) return result.error;
     if (result.state === this.#state) return null;
 
     this.#state = result.state;
+    onAccepted?.();
     this.#dropRemovedSeats();
     this.#scheduleDeadline();
     this.#scheduleBot();

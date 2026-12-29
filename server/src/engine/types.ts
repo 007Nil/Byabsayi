@@ -5,6 +5,8 @@ import type {
   GameSettings,
   GameState,
   PlayerColor,
+  RoomSettings,
+  RoundLimit,
   RuleErrorCode,
   TradeSide,
 } from '@byabsayi/shared';
@@ -77,6 +79,9 @@ export type PlayerIntent = { playerId: string } & (
   /** Host only. The server chooses `botId`; the client only asks for a bot. */
   | { type: 'ADD_BOT'; botId: string }
   | { type: 'REMOVE_BOT'; botId: string }
+  /** Host only. */
+  | { type: 'SET_ROUND_LIMIT'; roundLimit: RoundLimit }
+  | { type: 'REMOVE_PLAYER'; targetId: string }
 );
 
 /** Actions only the server itself may create. */
@@ -93,7 +98,8 @@ export type Action = PlayerIntent | InternalAction;
 
 export interface NewGame {
   roomCode: string;
-  settings: GameSettings;
+  /** Without a round limit it is an ordinary game. */
+  settings: RoomSettings & Partial<GameSettings>;
 }
 
 export interface RuleFailure {

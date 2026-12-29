@@ -1,8 +1,9 @@
-import { BUILDING_POOL, FACTORY_LEVEL, HOTEL_LEVEL } from './constants.js';
-import { citiesInGroup, COLOR_GROUPS, getTile, isOwnable } from './data.js';
+import { BUILDING_POOL, FACTORY_LEVEL, HOTEL_LEVEL, unmortgageCost } from './constants.js';
+import { citiesInGroup, COLOR_GROUPS, getTile, isOwnable, OWNABLE_TILES } from './data.js';
 import type { BuildingTier, CityGroup } from './types/board.js';
 import type { RuleErrorCode } from './types/events.js';
 import type { GameState, TradeOffer, TradeSide } from './types/game.js';
+import type { Player } from './types/player.js';
 
 /*
  * Rules that only read public state. The server enforces them; the client and the bots use the same
@@ -95,6 +96,43 @@ export function raisableCash(state: Pick<GameState, 'properties'>, playerId: str
     if (!property.mortgaged) total += tile.mortgageValue;
   }
   return total;
+}
+
+/** What a player is worth when a short game ends. */
+export interface Wealth {
+  cash: number;
+  /** At their price. A mortgaged one counts for its price less what redeeming it costs. */
+  deeds: number;
+  /** Everything that was paid to put them up, whatever they would sell for. */
+  buildings: number;
+  total: number;
+}
+
+export function wealthOf({ players, properties }: Pick<GameState, 'players' | 'properties'>, playerId: string): Wealth {
+  const cash = players.find((p) => p.id === playerId)?.cash ?? 0;
+  let deeds = 0;
+  let buildings = 0;
+  for (const tile of OWNABLE_TILES) {
+    const property = properties[tile.id];
+    if (property?.ownerId !== playerId) continue;
+    deeds += property.mortgaged ? Math.max(0, tile.price - unmortgageCost(tile.mortgageValue)) : tile.price;
+    if (tile.type !== 'CITY') continue;
+    for (let level = 1; level <= property.buildingLevel; level++) buildings += tierCost(tile.group, level);
+  }
+  return { cash, deeds, buildings, total: cash + deeds + buildings };
+}
+
+/**
+ * Everyone still in the game, richest first. Equal wealth goes to whoever has more cash, then to whoever
+ * has more deeds, and then to the later seat, because the earlier ones had the first pick of the deeds.
+ */
+export function richestFirst(state: Pick<GameState, 'players' | 'properties'>): Player[] {
+  const deedCount = (id: string): number => Object.values(state.properties).filter((p) => p.ownerId === id).length;
+  return state.players
+    .filter((p) => !p.bankrupt)
+    .map((player, seat) => ({ player, seat, total: wealthOf(state, player.id).total, deeds: deedCount(player.id) }))
+    .sort((a, b) => b.total - a.total || b.player.cash - a.player.cash || b.deeds - a.deeds || b.seat - a.seat)
+    .map(({ player }) => player);
 }
 
 /** A city cannot change hands while any city of its colour has buildings. */

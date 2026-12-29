@@ -81,6 +81,7 @@ Limits, set in `server/src/config.ts`:
 | Room attempts per address | 10 creations, 30 joins and 120 rejoins a minute |
 | Connections | 2,000, and 50 per address (per /64 network for IPv6) |
 | New connections per address | 60 a minute, refused ones included |
+| Removing players and choosing the length | 20 in 10 seconds for each host |
 | Messages per connection | 60 in 10 seconds, then it is closed |
 | Waiting for a slow connection | 100 messages, or 1 MB handed to the network, then it is closed |
 | Connection without a seat | closed after 2 minutes |
@@ -92,6 +93,23 @@ Refusing a connection still costs the server some work. In the load test one add
 When a game is over, the host can press **Play again**. That takes everyone who is still there, bots included, back to the waiting room with the same code and settings. If the host is gone, another player becomes host once the host's grace period is over.
 
 **How to play**, on the home screen and at the top of a game, has the rules in short. Its numbers come from `shared/`, so they are always the ones in force.
+
+## Short game
+
+The host can choose **Short, 20 rounds** in the waiting room. The full game, played until one player is left, is the default, and **Play again** keeps the choice.
+
+- In a round, everyone still in the game has one turn, in seat order. A turn missed by somebody who is away counts, and extra rolls for doubles belong to the same turn. The round is shown at the top.
+- The game ends with the last turn of round 20. That turn is played to its end, with its auctions and debts; open offers close. If only one player is left before that, they win at once.
+- The richest player wins. Cash, deeds at their price and buildings at all they cost to put up count; jail-free cards do not. A mortgaged deed counts at its price less what redeeming it costs.
+- On a tie, more cash wins, then more deeds, then the later seat, which had its turns after the others.
+
+## Removing and muting players
+
+**Removing.** The host can remove another person: with the X in the waiting room, or by tapping the player during a game. In the waiting room that frees the seat. During a game a bot plays on in it, with the same cash, deeds, buildings, position, bids and debts, and open offers with that player close. It cannot be undone.
+
+The removed player's seat stops working at once and their page says why. They cannot return to that room, not even for the next game there. The room knows them by a random number kept in their browser, which other players never see. This stops an easy return, not a determined one: there are no accounts, so a private window, another browser or cleared site data gets past it. Their address is not used, because it would shut out friends on the same Wi-Fi. During a game nobody can join anyway.
+
+**Muting.** Tap a player, then **Mute**, to hide their chat messages, on your screen only and for that room. Nobody is told, and **Unmute** brings the messages back.
 
 ## Building
 
@@ -136,7 +154,7 @@ Each owned tile has a plate on its outer edge in its owner's colour, with their 
 
 The host can add bots in the waiting room, one at a time or to fill every seat, so one person can start a game alone. Bots buy, bid, build, trade and get out of debt by the same rules as people, and see only what every player sees. They answer offers within a few seconds and leave their own offers open for 30.
 
-- A bot never becomes host, never keeps a room open and never replaces a player who is away.
+- A bot never becomes host, never keeps a room open and never replaces a player who is away, unless the host removes them.
 - The clock runs while someone who is still in the game is connected. Once every person is out, the bots play on for anyone still watching.
 
 ## Layout
@@ -153,7 +171,7 @@ The host can add bots in the waiting room, one at a time or to fill every seat, 
 - `client/src/components/` - screens, board, dice and panels
 - `shared/src/rules.ts` - rules the server enforces and the client and bots consult, such as whether a trade or a building is possible
 - `docs/deploy.md` - the deployment guide; `scripts/deploy.sh` - the script that updates a server set up that way, tested by `scripts/deploy.test.ts`
-- `e2e/` - the browser tests: `run.ts` works out a seeded game in the engine, then repeats it through the interface; `controls.ts`, `trade.ts`, `bots.ts`, `connection.ts`, `restart.ts` and `rematch.ts` cover the rest. `load.ts` is the load test
+- `e2e/` - the browser tests: `run.ts` works out a seeded game in the engine, then repeats it through the interface; `controls.ts`, `trade.ts`, `bots.ts`, `connection.ts`, `restart.ts`, `rematch.ts`, `removal.ts` and `short.ts` cover the rest. `load.ts` is the load test
 
 `SIM_GAMES=400 npm test` runs a deeper random-game consistency check, at about two seconds a game; the default is 16 games. `BOT_GAMES=100 BOT_STATS=1 npx vitest run server/test/bots.test.ts --reporter=verbose` plays more games between bots and prints how they went.
 

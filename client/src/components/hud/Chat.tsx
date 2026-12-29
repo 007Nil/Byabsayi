@@ -1,12 +1,15 @@
 import { MAX_CHAT_LENGTH, type Player } from '@byabsayi/shared';
 import { SendHorizontal } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { PLAYER_HEX } from '../../game/theme';
 import { send } from '../../net/client';
-import { useStore } from '../../store';
+import { toggleMutedPlayer, useStore } from '../../store';
 
 export function Chat({ players }: { players: Player[] }) {
-  const messages = useStore((s) => s.chat);
+  const chat = useStore((s) => s.chat);
+  const mutedIds = useStore((s) => s.mutedPlayers);
+  const muted = players.filter((p) => mutedIds.includes(p.id));
+  const messages = useMemo(() => chat.filter((message) => !mutedIds.includes(message.playerId)), [chat, mutedIds]);
   const [text, setText] = useState('');
   const list = useRef<HTMLOListElement>(null);
 
@@ -37,6 +40,23 @@ export function Chat({ players }: { players: Player[] }) {
           );
         })}
       </ol>
+      {muted.length > 0 && (
+        <ul aria-label="Muted players" className="flex-none border-t border-line px-3 text-sm text-soft">
+          {muted.map((player) => (
+            <li key={player.id} className="flex items-center justify-between gap-2">
+              <span className="truncate">You muted {player.name}.</span>
+              <button
+                type="button"
+                aria-label={`Unmute ${player.name}`}
+                onClick={() => toggleMutedPlayer(player.id)}
+                className="min-h-11 flex-none px-1 font-bold underline underline-offset-4 hover:text-paper"
+              >
+                Unmute
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <form onSubmit={(event) => void submit(event)} className="flex flex-none gap-2 border-t border-line p-2">
         <input
           value={text}

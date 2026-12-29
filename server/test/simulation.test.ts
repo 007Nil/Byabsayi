@@ -1,11 +1,11 @@
-import { BUILDING_POOL, OWNABLE_TILES, type TradeSide } from '@byabsayi/shared';
+import { BUILDING_POOL, OWNABLE_TILES, SHORT_GAME_ROUNDS, type TradeSide } from '@byabsayi/shared';
 import { describe, expect, it } from 'vitest';
 import { applyAction } from '../src/engine/reducer.js';
 import type { Action, EngineState, PlayerIntent, Rng } from '../src/engine/types.js';
 import { deepFreeze, durations, Game } from './helpers.js';
 import { buildingsInUse, checkInvariants, checkMoney, checkStock, seededRandom } from './invariants.js';
 
-type SimpleIntent = Exclude<PlayerIntent['type'], 'START' | 'BID' | 'PASS' | 'ADD_BOT' | 'REMOVE_BOT' | `TRADE_${string}`>;
+type SimpleIntent = Exclude<PlayerIntent['type'], 'START' | 'BID' | 'PASS' | 'ADD_BOT' | 'REMOVE_BOT' | 'REMOVE_PLAYER' | 'SET_ROUND_LIMIT' | `TRADE_${string}`>;
 
 const ALL_INTENTS: readonly SimpleIntent[] = [
   'ROLL', 'END_TURN', 'JAIL_PAY', 'JAIL_USE_CARD', 'BUY', 'DECLINE', 'BUILD', 'SELL_BUILDING', 'MORTGAGE', 'UNMORTGAGE',
@@ -104,12 +104,21 @@ function nearShortage(seed: number, shortage: Shortage): Game {
   return game;
 }
 
-function simulate(seed: number, start = new Game(2 + (seed % 5))) {
+/** Any person but the host, mostly asked for by the host. */
+function randomRemoval(state: EngineState, random: () => number): PlayerIntent {
+  const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)]!;
+  const host = state.players.find((p) => p.isHost);
+  return { type: 'REMOVE_PLAYER', playerId: host && random() < 0.9 ? host.id : pick(state.players).id, targetId: pick(state.players).id };
+}
+
+/** With `removals` the host also sends people away at random moments. */
+function simulate(seed: number, start = new Game(2 + (seed % 5)), removals = false) {
   const random = seededRandom(seed);
   const rng: Rng = { die: () => 1 + Math.floor(random() * 6), int: (max) => Math.floor(random() * max) };
   let { state, now } = start;
   const seen = new Set<string>();
   let turns = 0;
+  const turnsOf = new Map([[state.currentPlayerId!, 1]]);
   let previousVersion = state.version;
 
   for (let step = 0; step < MAX_ACTIONS && turns < MAX_TURNS && state.phase !== 'GAME_OVER'; step++) {
@@ -120,11 +129,17 @@ function simulate(seed: number, start = new Game(2 + (seed % 5))) {
     if (!deadline) {
       // Paused: time passes until somebody comes back.
       now += Math.floor(random() * 300_000);
-      const away = state.players.filter((p) => !p.bankrupt);
+      const people = state.players.filter((p) => !p.isBot);
+      const playing = people.filter((p) => !p.bankrupt);
+      // Once only bots play, somebody who is out may come back to watch, but not one who left for good.
+      const away = playing.length > 0 ? playing : people.filter((p) => p.graceEndsAt !== null);
+      if (away.length === 0) break;
       action = { type: 'SET_CONNECTED', playerId: away[Math.floor(random() * away.length)]!.id, connected: true };
     } else if (roll < 0.003) {
       const player = state.players[Math.floor(random() * state.players.length)]!;
       action = { type: 'SET_CONNECTED', playerId: player.id, connected: !player.connected };
+    } else if (removals && random() < 0.004) {
+      action = randomRemoval(state, random);
     } else if (roll < (state.trades.length > 0 ? 0.005 : 0.0032)) {
       // More often while an offer is open, or few games would show what leaving does to it.
       action = { type: 'FORFEIT', playerId: state.players[Math.floor(random() * state.players.length)]!.id };
@@ -152,14 +167,55 @@ function simulate(seed: number, start = new Game(2 + (seed % 5))) {
     previousVersion = result.state.version;
     for (const event of result.events) {
       seen.add(event.type === 'TRADE_CANCELLED' ? `${event.type}:${event.reason}` : event.type);
-      if (event.type === 'TURN_STARTED') turns += 1;
+      if (event.type === 'PLAYER_REMOVED' && event.takenOver) {
+        checkTakeover(state, result.state, event.playerId);
+        seen.add(`TAKEN_OVER:${state.pending?.type ?? state.phase}${state.deadline ? '' : ':PAUSED'}${state.currentPlayerId === event.playerId ? ':THEIR_TURN' : ''}`);
+      }
+      if (event.type !== 'TURN_STARTED') continue;
+      turns += 1;
+      turnsOf.set(event.playerId, (turnsOf.get(event.playerId) ?? 0) + 1);
+    }
+    // Everybody still in the game has had one turn in each round before this, and at most one in this.
+    for (const { id, bankrupt } of result.state.players) {
+      const had = turnsOf.get(id) ?? 0;
+      if (!bankrupt && had !== result.state.round && had !== result.state.round - 1) throw new Error(`${id} had ${had} turns by round ${result.state.round}`);
+      if (!bankrupt && result.state.phase === 'GAME_OVER' && result.state.winnerId !== id && had !== SHORT_GAME_ROUNDS) throw new Error(`${id} had only ${had} turns`);
     }
     state = result.state;
   }
-  return { state, seen, turns };
+  return { state, seen, turns, isAbandoned: state.players.every((p) => p.isBot || (!p.connected && p.graceEndsAt === null)) };
+}
+
+/** The bot has exactly what the player had. */
+function checkTakeover(before: EngineState, after: EngineState, playerId: string): void {
+  const assets = (state: EngineState) => {
+    const { cash, position, jail, jailFreeCards, name, color } = state.players.find((p) => p.id === playerId)!;
+    return { cash, position, jail, jailFreeCards, name, color, properties: state.properties, held: state.secret.heldJailCards };
+  };
+  expect(assets(after)).toEqual(assets(before));
+  expect(after.players.find((p) => p.id === playerId)).toMatchObject({ isBot: true, isHost: false, connected: true, graceEndsAt: null });
+  expect(after.trades.some((trade) => trade.fromId === playerId || trade.toId === playerId)).toBe(false);
 }
 
 describe('random games', () => {
+  it(`keep everything consistent in ${GAMES} short games whose hosts remove players`, { timeout: TIME_LIMIT_MS }, () => {
+    const seen = new Set<string>();
+    let byWealth = 0;
+    for (let seed = 1; seed <= GAMES; seed++) {
+      try {
+        const game = simulate(seed, new Game(2 + (seed % 5), { roundLimit: SHORT_GAME_ROUNDS }), true);
+        game.seen.forEach((type) => seen.add(type));
+        expect(game.state.phase === 'GAME_OVER' || game.isAbandoned).toBe(true);
+        if (game.state.players.filter((p) => !p.bankrupt).length > 1) byWealth += 1;
+      } catch (error) {
+        throw new Error(`Short game with seed ${seed} failed`, { cause: error });
+      }
+    }
+    expect(byWealth).toBeGreaterThan(GAMES / 4);
+    for (const type of ['ROUND_STARTED', 'PLAYER_REMOVED', 'PLAYER_BANKRUPT', 'TURN_SKIPPED']) expect(seen).toContain(type);
+    expect([...seen].filter((type) => type.startsWith('TAKEN_OVER')).length).toBeGreaterThan(3);
+  });
+
   it(`keep money, ownership and cards consistent across ${GAMES} seeded games`, { timeout: TIME_LIMIT_MS }, () => {
     const seen = new Set<string>();
     let finished = 0;

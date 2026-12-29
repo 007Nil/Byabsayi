@@ -3,16 +3,16 @@ import type {
   AckFailure,
   AckResult,
   ClientToServerEvents,
-  GameSettings,
   PlayerProfile,
   RoomClosedReason,
+  RoomSettings,
   SeatCredentials,
   ServerToClientEvents,
 } from '@byabsayi/shared';
 import { io, type Socket } from 'socket.io-client';
 import { addChat, applyUpdate, resetGame, showToast, useStore } from '../store';
 import { mustReload } from './build';
-import { keepChat, loadSeat, markReloaded, reloadedFor, saveSeat, takeChat } from './storage';
+import { browserId, keepChat, loadSeat, markReloaded, reloadedFor, saveSeat, takeChat } from './storage';
 
 const ACK_TIMEOUT_MS = 6_000;
 const RETRY_MS = 4_000;
@@ -77,11 +77,13 @@ function forgetSeat(): void {
 async function reclaimSeat(): Promise<void> {
   if (!seat) return;
   const claimed = seat;
-  const result = await emit('room:rejoin', { roomCode: claimed.roomCode, playerToken: claimed.playerToken });
+  const result = await emit('room:rejoin', { roomCode: claimed.roomCode, playerToken: claimed.playerToken, browserId: browserId() });
   // The connection may have dropped, or the player left, while waiting.
   if (seat !== claimed || !socket.connected) return;
   if (result.ok) {
     useStore.setState({ connection: 'ready', playerId: result.data.playerId });
+  } else if (result.code === 'REMOVED') {
+    loseRoom('REMOVED');
   } else if (result.code === 'ROOM_NOT_FOUND' || result.code === 'INVALID_TOKEN') {
     forgetSeat();
     showToast('That game has ended, or your seat was given up.');
@@ -110,12 +112,14 @@ socket.on('game:update', applyUpdate);
 socket.on('chat:message', addChat);
 const CLOSED_NOTICES: Record<RoomClosedReason, string> = {
   LOBBY_EXPIRED: 'Your room was closed because its game did not start in time. Create a new room when everyone is ready.',
+  REMOVED: 'The host removed you from their room, and you cannot join it again. You can still create a room of your own, or join another.',
 };
-socket.on('room:closed', (reason) => {
+/** Back to the home screen, which says why. Not a toast, because the player may be looking away. */
+function loseRoom(reason: RoomClosedReason): void {
   forgetSeat();
-  // Not a toast: the players may be looking away after such a long wait.
   useStore.setState({ homeNotice: CLOSED_NOTICES[reason] });
-});
+}
+socket.on('room:closed', loseRoom);
 socket.on('session:replaced', () => {
   // Stop here. Reconnecting on its own would make two tabs evict each other forever.
   useStore.setState({ connection: 'replaced' });
@@ -191,11 +195,11 @@ async function requestSeat(request: () => Promise<AckResult<SeatCredentials>>): 
   return result;
 }
 
-export const createRoom = (profile: PlayerProfile, settings: GameSettings) =>
-  takeSeat(() => emit('room:create', { ...profile, settings }));
+export const createRoom = (profile: PlayerProfile, settings: RoomSettings) =>
+  takeSeat(() => emit('room:create', { ...profile, settings, browserId: browserId() }));
 
 export const joinRoom = (profile: PlayerProfile, roomCode: string) =>
-  takeSeat(() => emit('room:join', { ...profile, roomCode }));
+  takeSeat(() => emit('room:join', { ...profile, roomCode, browserId: browserId() }));
 
 export async function leaveRoom(): Promise<void> {
   if (await send('room:leave')) forgetSeat();

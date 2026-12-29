@@ -1,4 +1,4 @@
-import type { GameState, Player } from '@byabsayi/shared';
+import { wealthOf, type GameState, type Player } from '@byabsayi/shared';
 import { Trophy } from 'lucide-react';
 import { useState } from 'react';
 import { rupees } from '../../../game/theme';
@@ -13,6 +13,10 @@ export function GameOverPanel({ game, me }: { game: GameState; me: Player }) {
   const [open, setOpen] = useState(true);
   const winner = game.players.find((p) => p.id === game.winnerId);
   if (!winner) return null;
+  const { roundLimit } = game.settings;
+  // A short game may also end early, with one player left.
+  const isByWealth = game.players.filter((p) => !p.bankrupt).length > 1;
+  const summary = isByWealth ? `Richest after ${game.round} rounds` : 'Game over';
   const standings = [...game.players].sort((a, b) => (a.place ?? 0) - (b.place ?? 0));
 
   return (
@@ -20,7 +24,7 @@ export function GameOverPanel({ game, me }: { game: GameState; me: Player }) {
       <Panel>
         <Trophy className="mx-auto size-10 text-marigold @2xl/board:size-20" aria-hidden />
         <Heading>{winner.name} wins!</Heading>
-        <Detail>Game over</Detail>
+        <Detail>{summary}</Detail>
         <PlayAgain game={game} me={me} />
         <div className="grid grid-cols-2 gap-2.5">
           <Button className="px-2" onClick={() => setOpen(true)}>
@@ -36,13 +40,19 @@ export function GameOverPanel({ game, me }: { game: GameState; me: Player }) {
           <div className="jaali p-5 text-center">
             <PlayerToken player={winner} className="mx-auto size-20 text-5xl" />
             <h2 className="mt-3 font-display text-3xl leading-tight font-extrabold text-marigold">{winner.name} wins!</h2>
+            {isByWealth && <p className="text-soft">{summary}</p>}
             <ol className="mt-4 space-y-2 text-left">
               {standings.map((player) => (
                 <li key={player.id} className="flex min-h-12 items-center gap-3 rounded-lg bg-ground px-3">
                   <span className="tabular w-5 font-display text-xl font-bold">{player.place}</span>
                   <PlayerToken player={player} className="size-8 text-lg" />
-                  <span className="min-w-0 flex-1 truncate font-bold">{player.name}</span>
-                  <span className="tabular text-soft">{player.bankrupt ? 'Bankrupt' : rupees(player.cash)}</span>
+                  <span className="min-w-0 flex-1 py-1 leading-tight">
+                    <span className="block truncate font-bold">{player.name}</span>
+                    {roundLimit !== null && !player.bankrupt && <WealthParts game={game} player={player} />}
+                  </span>
+                  <span className="tabular text-soft">
+                    {player.bankrupt ? 'Bankrupt' : rupees(roundLimit === null ? player.cash : wealthOf(game, player.id).total)}
+                  </span>
                 </li>
               ))}
             </ol>
@@ -57,6 +67,17 @@ export function GameOverPanel({ game, me }: { game: GameState; me: Player }) {
         </Dialog>
       )}
     </div>
+  );
+}
+
+/** What a player's wealth is made of, so that the ranking can be followed. */
+function WealthParts({ game, player }: { game: GameState; player: Player }) {
+  const { cash, deeds, buildings } = wealthOf(game, player.id);
+  return (
+    <span className="tabular block text-sm text-soft">
+      Cash {rupees(cash)}, deeds {rupees(deeds)}
+      {buildings > 0 && `, buildings ${rupees(buildings)}`}
+    </span>
   );
 }
 

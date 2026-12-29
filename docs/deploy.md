@@ -130,7 +130,7 @@ sudo certbot --nginx -d game.example --redirect
 
 - **Reload after every change.** Until then nginx keeps using the old file.
 - **Invitation links** are `/byabsayi/?room=...`. Older ones start at `/?room=...`, so keep the redirect from `/` for them and for anyone who types only the domain.
-- **Another app on the same domain** must not use `/`, `/assets/`, `/icon.svg` or `/socket.io/`.
+- **Another app on the same domain** must not use `/`, `/assets/`, `/app/`, `/icon.svg` or `/socket.io/`.
 - **To open the game at the top of the domain instead,** leave out the three `location =` blocks.
 - **There is no password.** Anyone with the address can open the game. `auth_basic` in `location /` and `location = /byabsayi/` adds one to the page. Leave it off `/socket.io/`, because not every browser sends the password there.
 
@@ -173,6 +173,8 @@ ln -sfn /opt/byabsayi/releases/<name> /opt/byabsayi/current && sudo systemctl re
 ```
 
 A version from before a change to the save file's format cannot read it. It then starts without the games, and keeps the file as `games.json.refused`.
+
+A version from before short games and removals does read newer files, but plays short games on as full ones and lets removed players join again.
 
 ## Saved games
 

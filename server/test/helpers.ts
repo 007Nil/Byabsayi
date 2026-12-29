@@ -1,4 +1,4 @@
-import { AVATARS, PLAYER_COLORS, type GameEvent, type Player, type StartingCash } from '@byabsayi/shared';
+import { AVATARS, PLAYER_COLORS, type GameEvent, type Player, type RoundLimit, type StartingCash } from '@byabsayi/shared';
 import { DEFAULT_DURATIONS } from '../src/config.js';
 import { createGame } from '../src/engine/lobby.js';
 import { applyAction } from '../src/engine/reducer.js';
@@ -34,9 +34,10 @@ export class Game {
   now = 1_000_000;
   events: GameEvent[] = [];
 
-  constructor(playerCount = 3, options: { startingCash?: StartingCash; started?: boolean } = {}) {
+  constructor(playerCount = 3, options: { startingCash?: StartingCash; roundLimit?: RoundLimit; started?: boolean } = {}) {
     this.state = createGame({ roomCode: 'TESTS', settings: { startingCash: options.startingCash ?? 15000, maxPlayers: 6 } });
     for (let i = 0; i < playerCount; i++) this.add(`p${i}`);
+    if (options.roundLimit) this.do({ type: 'SET_ROUND_LIMIT', playerId: 'p0', roundLimit: options.roundLimit });
     if (options.started ?? true) this.do({ type: 'START', playerId: 'p0' });
   }
 

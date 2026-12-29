@@ -1,4 +1,4 @@
-import type { STARTING_CASH_OPTIONS } from '../constants.js';
+import type { SHORT_GAME_ROUNDS, STARTING_CASH_OPTIONS } from '../constants.js';
 import type { Card } from './cards.js';
 import type { Player } from './player.js';
 
@@ -14,9 +14,18 @@ export type TurnPhase =
 
 export type StartingCash = (typeof STARTING_CASH_OPTIONS)[number];
 
-export interface GameSettings {
+/** Null plays until one player is left. */
+export type RoundLimit = typeof SHORT_GAME_ROUNDS | null;
+
+/** Chosen when the room is created. */
+export interface RoomSettings {
   startingCash: StartingCash;
   maxPlayers: number;
+}
+
+export interface GameSettings extends RoomSettings {
+  /** The host can change it in the lobby. */
+  roundLimit: RoundLimit;
 }
 
 export interface PropertyState {
@@ -112,6 +121,8 @@ export interface GameState {
   doublesCount: number;
   /** Turns begun since the game started. */
   turn: number;
+  /** Rounds begun since the game started. In a round everyone still in the game has one turn, in seat order. */
+  round: number;
   /** Keyed by tile id; contains every ownable tile. */
   properties: Record<number, PropertyState>;
   /** Open offers. Every one of them could be carried out as the state stands. */

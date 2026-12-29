@@ -1,5 +1,5 @@
 import type { Card } from './cards.js';
-import type { DebtReason, GameSettings, GameState, PartyId, TradeOffer, TradeSide } from './game.js';
+import type { DebtReason, GameState, PartyId, RoomSettings, RoundLimit, TradeOffer, TradeSide } from './game.js';
 import type { Avatar, PlayerColor } from './player.js';
 
 export type MoneyReason =
@@ -30,11 +30,16 @@ export type TradeEndReason =
 export type GameEvent =
   | { type: 'PLAYER_JOINED'; playerId: string }
   | { type: 'PLAYER_LEFT'; playerId: string }
+  /** The host sent them away. With `takenOver` a bot plays on in their seat. */
+  | { type: 'PLAYER_REMOVED'; playerId: string; takenOver: boolean }
   | { type: 'CONNECTION_CHANGED'; playerId: string; connected: boolean }
   | { type: 'HOST_CHANGED'; playerId: string }
+  | { type: 'SETTINGS_CHANGED' }
   | { type: 'GAME_STARTED' }
   /** The host took the group of a finished game back to the lobby. */
   | { type: 'LOBBY_REOPENED' }
+  /** Only in a game with a round limit. */
+  | { type: 'ROUND_STARTED'; round: number }
   | { type: 'TURN_STARTED'; playerId: string }
   | { type: 'TURN_SKIPPED'; playerId: string }
   | { type: 'EXTRA_ROLL'; playerId: string }
@@ -84,6 +89,8 @@ export type ErrorCode =
   | 'INVALID_PAYLOAD'
   | 'ROOM_NOT_FOUND'
   | 'INVALID_TOKEN'
+  /** The host removed this player, who may not come back to the room. */
+  | 'REMOVED'
   | 'NOT_IN_ROOM'
   | 'ALREADY_IN_ROOM'
   | 'RATE_LIMITED'
@@ -107,6 +114,15 @@ export interface PlayerProfile {
   color: PlayerColor;
 }
 
+/** What a browser says about itself when it takes a seat. */
+export interface BrowserIdentity {
+  /**
+   * A random name the browser made up for itself, by which a removed player is recognised. Never shown to
+   * anyone. Missing from pages older than this.
+   */
+  browserId?: string | undefined;
+}
+
 export interface SeatCredentials {
   roomCode: string;
   playerId: string;
@@ -115,10 +131,10 @@ export interface SeatCredentials {
 }
 
 export interface ClientToServerEvents {
-  'room:create': (payload: PlayerProfile & { settings: GameSettings }, ack: Ack<SeatCredentials>) => void;
-  'room:join': (payload: PlayerProfile & { roomCode: string }, ack: Ack<SeatCredentials>) => void;
+  'room:create': (payload: PlayerProfile & BrowserIdentity & { settings: RoomSettings }, ack: Ack<SeatCredentials>) => void;
+  'room:join': (payload: PlayerProfile & BrowserIdentity & { roomCode: string }, ack: Ack<SeatCredentials>) => void;
   'room:rejoin': (
-    payload: { roomCode: string; playerToken: string },
+    payload: BrowserIdentity & { roomCode: string; playerToken: string },
     ack: Ack<{ playerId: string; state: GameState }>,
   ) => void;
   'room:leave': (ack: Ack) => void;
@@ -126,6 +142,10 @@ export interface ClientToServerEvents {
   /** Host only, before the game starts. */
   'room:addBot': (ack: Ack) => void;
   'room:removeBot': (payload: { playerId: string }, ack: Ack) => void;
+  /** Host only, before the game starts. */
+  'room:setRoundLimit': (payload: { roundLimit: RoundLimit }, ack: Ack) => void;
+  /** Host only, at any time. Sends another person away; if they were still playing, a bot takes over their seat. */
+  'room:removePlayer': (payload: { playerId: string }, ack: Ack) => void;
   /** Host only, once the game is over: back to the lobby with everyone who is still here. */
   'room:rematch': (ack: Ack) => void;
   'turn:roll': (ack: Ack) => void;
@@ -165,10 +185,12 @@ export interface ChatMessage {
   at: number;
 }
 
-/** Why the server closed a room its players had not finished with. */
+/** Why players lost their room before they had finished with it. */
 export type RoomClosedReason =
   /** Nobody started the game in time. */
-  'LOBBY_EXPIRED';
+  | 'LOBBY_EXPIRED'
+  /** The host removed this player. The others play on. */
+  | 'REMOVED';
 
 export interface ServerToClientEvents {
   /** Sent once on connecting: the build of the web client that the server has now. A page from another build is out of date. */
@@ -177,6 +199,6 @@ export interface ServerToClientEvents {
   'chat:message': (message: ChatMessage) => void;
   /** This seat was taken over by a newer connection. */
   'session:replaced': () => void;
-  /** The room is gone, and this connection has no seat any more. */
+  /** This connection has no seat any more, and should not try to get it back. */
   'room:closed': (reason: RoomClosedReason) => void;
 }

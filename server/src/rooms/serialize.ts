@@ -60,7 +60,7 @@ export function toPublicState(s: EngineState): GameState {
   return {
     roomCode: s.roomCode,
     version: s.version,
-    settings: { startingCash: s.settings.startingCash, maxPlayers: s.settings.maxPlayers },
+    settings: { startingCash: s.settings.startingCash, maxPlayers: s.settings.maxPlayers, roundLimit: s.settings.roundLimit },
     phase: s.phase,
     pending: publicPending(s.pending),
     players: s.players.map(publicPlayer),
@@ -68,6 +68,7 @@ export function toPublicState(s: EngineState): GameState {
     dice: s.dice,
     doublesCount: s.doublesCount,
     turn: s.turn,
+    round: s.round,
     properties: Object.fromEntries(
       Object.entries(s.properties).map(([id, { ownerId, buildingLevel, mortgaged }]) => [id, { ownerId, buildingLevel, mortgaged }]),
     ),

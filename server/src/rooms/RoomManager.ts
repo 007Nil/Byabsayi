@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, type GameEvent, type GameSettings, type RoomClosedReason } from '@byabsayi/shared';
+import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, type GameEvent, type RoomClosedReason, type RoomSettings } from '@byabsayi/shared';
 import { createGame } from '../engine/lobby.js';
 import type { Durations, EngineState, Rng } from '../engine/types.js';
 import { GameRoom, type BotTiming, type RoomDeps } from './GameRoom.js';
@@ -75,7 +75,7 @@ export class RoomManager {
   }
 
   /** Returns null if there are too many rooms, in all or from this creator, or no unused room code could be found. */
-  create(settings: GameSettings, creator: string): GameRoom | null {
+  create(settings: RoomSettings, creator: string): GameRoom | null {
     if (this.#rooms.size >= this.#deps.maxRooms || this.hasTooManyOpen(creator)) return null;
     const code = this.#unusedCode();
     if (code === null) return null;
@@ -91,11 +91,11 @@ export class RoomManager {
    * Opens a saved room again, even if there are more than the limits now allow. All its players count as
    * away, and what was left of its lifetime starts over.
    */
-  restore({ state, tokens, creator }: SavedRoom, savedAt: number): void {
-    const code = state.roomCode;
+  restore(saved: SavedRoom, savedAt: number): void {
+    const code = saved.state.roomCode;
     if (this.#rooms.has(code)) throw new Error(`Room ${code} exists already`);
     try {
-      this.#open(state, creator, tokens).room.resume(savedAt);
+      this.#open(saved.state, saved.creator, saved).room.resume(savedAt);
       this.#reviewLifetime(code);
     } catch (error) {
       this.delete(code);
@@ -103,7 +103,7 @@ export class RoomManager {
     }
   }
 
-  #open(state: EngineState, creator: string, tokens?: Record<string, string>): Entry {
+  #open(state: EngineState, creator: string, saved?: SavedRoom): Entry {
     const { rng, botRng, durations, botTiming, onUpdate } = this.#deps;
     const deps: RoomDeps = {
       rng,
@@ -115,7 +115,7 @@ export class RoomManager {
         this.#reviewLifetime(updated.code);
       },
     };
-    const entry: Entry = { room: new GameRoom(state, deps, tokens), creator, expiry: new SingleTimer(), expiryReason: null, lobby: new SingleTimer() };
+    const entry: Entry = { room: new GameRoom(state, deps, saved), creator, expiry: new SingleTimer(), expiryReason: null, lobby: new SingleTimer() };
     this.#rooms.set(state.roomCode, entry);
     this.#byCreator.set(creator, (this.#byCreator.get(creator) ?? 0) + 1);
     this.#reviewLobby(entry);

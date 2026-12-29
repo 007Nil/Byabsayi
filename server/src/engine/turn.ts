@@ -1,5 +1,6 @@
 import type { Player } from '@byabsayi/shared';
 import { beginStep, currentPlayer, emit, log, type Ctx } from './context.js';
+import { endByWealth } from './gameOver.js';
 
 function beginRoll(ctx: Ctx): void {
   beginStep(ctx, 'ROLL_DICE', null, ctx.durations.decisionMs);
@@ -14,13 +15,30 @@ export function beginTurn(ctx: Ctx, player: Player): void {
   beginRoll(ctx);
 }
 
-/** Passes the dice to the next player still in the game. */
+/** `first` is the first in seat order who is still in the game. */
+export function beginRound(ctx: Ctx, first: Player): void {
+  const { state } = ctx;
+  const { roundLimit } = state.settings;
+  state.round += 1;
+  if (roundLimit !== null) {
+    emit(ctx, { type: 'ROUND_STARTED', round: state.round });
+    if (state.round === roundLimit) log(ctx, 'The last round begins. The richest player at its end wins.');
+  }
+  beginTurn(ctx, first);
+}
+
+/**
+ * Passes the dice to the next player still in the game. Coming back round to the first seats ends the
+ * round, however few turns it had: a missed turn counts, and players who are out have none.
+ */
 export function advanceTurn(ctx: Ctx): void {
   const { players, currentPlayerId } = ctx.state;
   const seat = players.findIndex((p) => p.id === currentPlayerId);
   for (let offset = 1; offset <= players.length; offset++) {
     const next = players[(seat + offset) % players.length];
-    if (next && !next.bankrupt) return beginTurn(ctx, next);
+    if (!next || next.bankrupt) continue;
+    if (seat + offset < players.length) return beginTurn(ctx, next);
+    return ctx.state.round === ctx.state.settings.roundLimit ? endByWealth(ctx) : beginRound(ctx, next);
   }
   throw new Error('No player left to take a turn');
 }

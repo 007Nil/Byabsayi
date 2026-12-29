@@ -5,6 +5,8 @@ export const JAIL_TILE_ID = 9;
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 6;
 export const STARTING_CASH_OPTIONS = [15000, 20000] as const;
+/** After this many rounds a short game ends and the richest player wins. */
+export const SHORT_GAME_ROUNDS = 20;
 
 export const START_SALARY = 2000;
 export const JAIL_FINE = 500;

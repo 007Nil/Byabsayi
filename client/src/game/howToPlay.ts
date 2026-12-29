@@ -10,6 +10,7 @@ import {
   MAX_SKIPPED_TURNS,
   MIN_BID_INCREMENT,
   MORTGAGE_INTEREST_PERCENT,
+  SHORT_GAME_ROUNDS,
   START_SALARY,
   unmortgageCost,
   type CityGroup,
@@ -42,12 +43,23 @@ export const HOW_TO_PLAY: readonly RulesSection[] = [
     points: ['Buy deeds, collect rent and build. A player who cannot pay is out, and the last one left wins.'],
   },
   {
+    title: 'Short game',
+    points: [
+      `The host can choose a short game in the waiting room. It ends after ${SHORT_GAME_ROUNDS} rounds, and the richest player wins. If only one is left before that, they win at once.`,
+      'In a round everyone still in the game has one turn. A missed turn counts, and extra rolls for doubles belong to the same turn.',
+      'You are worth your cash, your deeds at their price and your buildings at what they cost. A mortgaged deed counts for its price less the cost of redeeming it. Jail-free cards count for nothing.',
+      'The last turn is played to its end, with any auction or debt. Open trade offers lapse.',
+      'If two are worth the same, the one with more cash is ahead, then the one with more deeds, then the one who took their turns later.',
+    ],
+  },
+  {
     title: 'Your turn',
     points: [
       `Roll the dice and move. Passing or landing on Start earns ${rupees(START_SALARY)}.`,
       'Once you have moved you can build, trade, mortgage and redeem. Then press End turn.',
       `Doubles give you another roll, but ${MAX_CONSECUTIVE_DOUBLES} doubles in a row send you to jail.`,
       `Every decision has a time limit. If you lose your connection your seat is kept, but after missing ${MAX_SKIPPED_TURNS} turns in a row you are out.`,
+      'The host can remove a player. A bot then plays on in that seat, with all they own.',
     ],
   },
   {

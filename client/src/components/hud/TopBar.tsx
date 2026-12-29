@@ -17,10 +17,13 @@ export function TopBar({ game, me }: { game: GameState; me: Player }) {
     <header className="flex h-11 flex-none items-center gap-1 px-2">
       {/* Narrow screens keep the room code and the buttons, and give up the rest. */}
       <h1 className="short:sr-only font-display text-2xl leading-none font-extrabold text-marigold">Byabsayi</h1>
-      <p className="mr-auto ml-3 text-sm whitespace-nowrap text-soft">
-        <span className="max-[22rem]:sr-only">Room </span>
-        <span className="font-bold tracking-wider text-paper">{game.roomCode}</span>
-      </p>
+      <div className="mr-auto ml-3 text-sm leading-tight whitespace-nowrap text-soft">
+        <p>
+          <span className="max-[22rem]:sr-only">Room </span>
+          <span className="font-bold tracking-wider text-paper">{game.roomCode}</span>
+        </p>
+        <Round game={game} />
+      </div>
       <IconButton label="How to play" onClick={() => setReading(true)}>
         <CircleQuestionMark size={20} aria-hidden />
       </IconButton>
@@ -45,5 +48,27 @@ export function TopBar({ game, me }: { game: GameState; me: Player }) {
         />
       )}
     </header>
+  );
+}
+
+/** How far a short game has come. */
+function Round({ game }: { game: GameState }) {
+  const { roundLimit } = game.settings;
+  if (roundLimit === null) return null;
+  const isLast = game.round === roundLimit && game.phase !== 'GAME_OVER';
+  return (
+    <p data-testid="round" className={`tabular max-[22rem]:text-xs ${isLast ? 'font-bold text-marigold' : ''}`}>
+      {isLast ? (
+        'Last round'
+      ) : (
+        <>
+          <span className="max-[22rem]:sr-only">Round </span>
+          {game.round}
+          <span aria-hidden>/</span>
+          <span className="sr-only"> of </span>
+          {roundLimit}
+        </>
+      )}
+    </p>
   );
 }

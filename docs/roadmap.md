@@ -21,13 +21,13 @@ What to build next, in order. Tick items off as they are finished.
 
 ## Second batch
 
-- [ ] **7. Phone comfort** (small). Screen stays awake during a game, "Your turn" in the tab title, home screen icon.
-- [ ] **8. Remove or mute a player** (medium). To decide: whether a removed player's deeds go to the bank or a bot takes over.
-- [ ] **9. Shorter game** (medium). An optional round limit, after which the richest player wins. To decide: how many rounds, and how wealth is counted.
+- [x] **7. Phone comfort** (small). Screen stays awake during a game, "Your turn" in the tab title, home screen icon.
+- [x] **8. Remove or mute a player** (medium). The host can remove anyone; during a game a bot takes over the seat with all it owns. Muting is each player's own choice, and nobody is told.
+- [x] **9. Shorter game** (medium). The host can choose a game of 20 rounds, after which the richest player wins, counting cash, deeds and buildings.
 
 ## To test by hand
 
-- [ ] A full game on an Android phone and an iPhone: sound, locking the phone mid-game, sharing the invite link
+- [ ] A full game on an Android phone and an iPhone: sound, the screen staying on, locking the phone mid-game, sharing the invite link, adding the game to the home screen
 - [ ] Firefox and Safari on a computer, and a quick pass with a screen reader
 - [ ] The server's memory and processor use during a real game
 

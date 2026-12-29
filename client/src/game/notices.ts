@@ -17,6 +17,10 @@ export function noticeFor(events: readonly GameEvent[], state: GameState, myId: 
         if (event.winnerId === null) return `Nobody bid for ${city}`;
         return `${event.winnerId === myId ? 'You' : name(event.winnerId)} won ${city} for ${rupees(event.amount)}`;
       }
+      case 'PLAYER_REMOVED':
+        return event.takenOver ? `${name(event.playerId)} was removed by the host. A bot plays on.` : null;
+      case 'ROUND_STARTED':
+        return event.round === state.settings.roundLimit ? 'Last round! The richest player at its end wins.' : null;
       case 'TRADE_PROPOSED':
         if (event.trade.toId !== myId) return null;
         return `${name(event.trade.fromId)} ${event.isCounter ? 'made a counter-offer' : 'offers you a trade'}`;

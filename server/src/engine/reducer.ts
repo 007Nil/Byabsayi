@@ -8,9 +8,10 @@ import { deriveDeadline } from './deadline.js';
 import { activeDebt, autoResolveDebt, declareBankruptcy, removeFromDebts, settleDebt } from './debt.js';
 import { payJailFine, rollInJail, sendToJail, useJailCard } from './jail.js';
 import { resolveLanding } from './landing.js';
-import { addBot, addPlayer, removeBot, removeFromLobby, reopenLobby, startGame } from './lobby.js';
+import { addBot, addPlayer, removeBot, removeFromLobby, reopenLobby, setRoundLimit, startGame } from './lobby.js';
 import { startMove } from './movement.js';
 import { pauseOrResume } from './pause.js';
+import { removePlayer } from './removal.js';
 import { cancelTrade, dropLapsedOffers, proposeTrade, respondToTrade } from './trade.js';
 import { advanceTurn, endTurn, finishTileAction } from './turn.js';
 import { RuleError, type Action, type ActionResult, type EngineDeps, type EngineState } from './types.js';
@@ -98,6 +99,10 @@ function dispatch(ctx: Ctx, action: Action): void {
       return addBot(ctx, getPlayer(state, action.playerId), action.botId);
     case 'REMOVE_BOT':
       return removeBot(ctx, getPlayer(state, action.playerId), action.botId);
+    case 'SET_ROUND_LIMIT':
+      return setRoundLimit(ctx, getPlayer(state, action.playerId), action.roundLimit);
+    case 'REMOVE_PLAYER':
+      return removePlayer(ctx, getPlayer(state, action.playerId), action.targetId);
   }
 }
 
