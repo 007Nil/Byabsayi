@@ -5,7 +5,7 @@ import type { Action, EngineState, PlayerIntent, Rng } from '../src/engine/types
 import { deepFreeze, durations, Game } from './helpers.js';
 import { buildingsInUse, checkInvariants, checkMoney, checkStock, seededRandom } from './invariants.js';
 
-type SimpleIntent = Exclude<PlayerIntent['type'], 'START' | 'BID' | 'PASS' | 'ADD_BOT' | 'REMOVE_BOT' | 'REMOVE_PLAYER' | 'SET_ROUND_LIMIT' | `TRADE_${string}`>;
+type SimpleIntent = Exclude<PlayerIntent['type'], 'START' | 'BID' | 'PASS' | 'ADD_BOT' | 'REMOVE_BOT' | 'REMOVE_PLAYER' | 'SET_ROUND_LIMIT' | 'PROPOSE_END' | 'ANSWER_END' | `TRADE_${string}`>;
 
 const ALL_INTENTS: readonly SimpleIntent[] = [
   'ROLL', 'END_TURN', 'JAIL_PAY', 'JAIL_USE_CARD', 'BUY', 'DECLINE', 'BUILD', 'SELL_BUILDING', 'MORTGAGE', 'UNMORTGAGE',
@@ -111,8 +111,14 @@ function randomRemoval(state: EngineState, random: () => number): PlayerIntent {
   return { type: 'REMOVE_PLAYER', playerId: host && random() < 0.9 ? host.id : pick(state.players).id, targetId: pick(state.players).id };
 }
 
-/** With `removals` the host also sends people away at random moments. */
-function simulate(seed: number, start = new Game(2 + (seed % 5)), removals = false) {
+/** Mostly agreement, or few games would end by it. */
+function randomVote(state: EngineState, random: () => number): PlayerIntent {
+  const playerId = state.players[Math.floor(random() * state.players.length)]!.id;
+  return !state.endVote || random() < 0.2 ? { type: 'PROPOSE_END', playerId } : { type: 'ANSWER_END', playerId, agree: random() < 0.8 };
+}
+
+/** With `removals` the host also sends people away at random moments, and with `votes` people try to end the game. */
+function simulate(seed: number, start = new Game(2 + (seed % 5)), { removals = false, votes = false } = {}) {
   const random = seededRandom(seed);
   const rng: Rng = { die: () => 1 + Math.floor(random() * 6), int: (max) => Math.floor(random() * max) };
   let { state, now } = start;
@@ -143,6 +149,8 @@ function simulate(seed: number, start = new Game(2 + (seed % 5)), removals = fal
     } else if (roll < (state.trades.length > 0 ? 0.005 : 0.0032)) {
       // More often while an offer is open, or few games would show what leaving does to it.
       action = { type: 'FORFEIT', playerId: state.players[Math.floor(random() * state.players.length)]!.id };
+    } else if (votes && random() < (state.endVote ? 0.05 : 0.002)) {
+      action = randomVote(state, random);
     } else if (automatic || roll < 0.02) {
       now = Math.max(now, deadline.at);
       action = {
@@ -179,7 +187,7 @@ function simulate(seed: number, start = new Game(2 + (seed % 5)), removals = fal
     for (const { id, bankrupt } of result.state.players) {
       const had = turnsOf.get(id) ?? 0;
       if (!bankrupt && had !== result.state.round && had !== result.state.round - 1) throw new Error(`${id} had ${had} turns by round ${result.state.round}`);
-      if (!bankrupt && result.state.phase === 'GAME_OVER' && result.state.winnerId !== id && had !== SHORT_GAME_ROUNDS) throw new Error(`${id} had only ${had} turns`);
+      if (!bankrupt && result.state.phase === 'GAME_OVER' && result.state.winnerId !== id && !result.state.endVote && had !== SHORT_GAME_ROUNDS) throw new Error(`${id} had only ${had} turns`);
     }
     state = result.state;
   }
@@ -203,7 +211,7 @@ describe('random games', () => {
     let byWealth = 0;
     for (let seed = 1; seed <= GAMES; seed++) {
       try {
-        const game = simulate(seed, new Game(2 + (seed % 5), { roundLimit: SHORT_GAME_ROUNDS }), true);
+        const game = simulate(seed, new Game(2 + (seed % 5), { roundLimit: SHORT_GAME_ROUNDS }), { removals: true });
         game.seen.forEach((type) => seen.add(type));
         expect(game.state.phase === 'GAME_OVER' || game.isAbandoned).toBe(true);
         if (game.state.players.filter((p) => !p.bankrupt).length > 1) byWealth += 1;
@@ -240,6 +248,22 @@ describe('random games', () => {
     ]) {
       expect(seen).toContain(type);
     }
+  });
+
+  it(`keep everything consistent in ${GAMES} games whose players vote to end them`, { timeout: TIME_LIMIT_MS }, () => {
+    const seen = new Set<string>();
+    let agreed = 0;
+    for (let seed = 1; seed <= GAMES; seed++) {
+      try {
+        const game = simulate(seed, new Game(2 + (seed % 5), { roundLimit: seed % 2 === 0 ? SHORT_GAME_ROUNDS : null }), { removals: true, votes: true });
+        game.seen.forEach((type) => seen.add(type));
+        if (game.state.phase === 'GAME_OVER' && game.state.endVote?.isAgreed) agreed += 1;
+      } catch (error) {
+        throw new Error(`Game with votes and seed ${seed} failed`, { cause: error });
+      }
+    }
+    expect(agreed).toBeGreaterThan(GAMES / 4);
+    for (const type of ['END_PROPOSED', 'END_ANSWERED', 'END_LAPSED', 'GAME_OVER']) expect(seen).toContain(type);
   });
 
   it('never build beyond the bank\'s stock when they start near a shortage', { timeout: TIME_LIMIT_MS }, () => {

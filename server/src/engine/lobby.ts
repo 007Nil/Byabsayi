@@ -34,10 +34,11 @@ export function createGame({ roomCode, settings }: NewGame): EngineState {
     ),
     trades: [],
     pastTrades: [],
+    endVote: null,
     log: [],
     deadline: null,
     winnerId: null,
-    secret: { decks: { CHANCE: [], COMMUNITY_CHEST: [] }, heldJailCards: {}, stepSeq: 0, stepEndsAt: 0, tradeSeq: 0, pausedAt: null },
+    secret: { decks: { CHANCE: [], COMMUNITY_CHEST: [] }, heldJailCards: {}, stepSeq: 0, stepEndsAt: 0, tradeSeq: 0, pausedAt: null, endAsked: {} },
   };
 }
 

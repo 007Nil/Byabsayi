@@ -24,6 +24,7 @@ What to build next, in order. Tick items off as they are finished.
 - [x] **7. Phone comfort** (small). Screen stays awake during a game, "Your turn" in the tab title, home screen icon.
 - [x] **8. Remove or mute a player** (medium). The host can remove anyone; during a game a bot takes over the seat with all it owns. Muting is each player's own choice, and nobody is told.
 - [x] **9. Shorter game** (medium). The host can choose a game of 20 rounds, after which the richest player wins, counting cash, deeds and buildings.
+- [x] **10. End a game early** (medium). Anyone can ask to stop. If everyone who is online agrees, the richest player wins, in a full game too.
 
 ## To test by hand
 

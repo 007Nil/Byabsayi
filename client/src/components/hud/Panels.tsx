@@ -1,12 +1,14 @@
 import type { GameState, Player } from '@byabsayi/shared';
 import { MessageCircle, ScrollText, Wallet, X, type LucideIcon, Landmark } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { unsoldCount } from '../../game/unsold';
 import { openPanel, useStore, viewDeeds, type Panel } from '../../store';
 import { OfferTray } from '../trade/OfferTray';
+import { useMediaQuery } from '../ui/hooks';
 import { AvailableDeeds } from './AvailableDeeds';
 import { Chat } from './Chat';
 import { DeedList } from './DeedList';
+import { EndVoteTray } from './EndVoteTray';
 import { LogList } from './LogList';
 import { PlayerList } from './PlayerList';
 
@@ -89,6 +91,7 @@ export function SidePanel(props: Props) {
       <div className="min-h-0 overflow-y-auto">
         <PlayerList game={props.game} me={props.me} onSelect={props.onSelectPlayer} />
       </div>
+      <EndVoteTray game={props.game} me={props.me} />
       <OfferTray game={props.game} me={props.me} />
       <div className="flex flex-none border-y border-line">
         {(['deeds', 'chat', 'log'] as const).map((tab) => (
@@ -114,6 +117,12 @@ export function SidePanel(props: Props) {
 export function Drawer(props: Props) {
   const panel = useStore((s) => s.panel);
   const bar = useRef<HTMLDivElement>(null);
+  // The board is square, so how much is left below it depends on the shape of the screen.
+  const isCramped = useMediaQuery('(orientation: portrait) and ((height < 40rem) or (aspect-ratio > 58/100))');
+  // A vote and an offer together would reach over the board, so the offer waits in one line until it is asked for.
+  const hasVote = props.game.endVote !== null && props.game.phase !== 'GAME_OVER';
+  const offers = props.game.trades.filter((trade) => trade.toId === props.me.id || trade.fromId === props.me.id).map((trade) => trade.id).join();
+  const [seenOffers, setSeenOffers] = useState('');
 
   useEffect(() => {
     if (panel === null) return;
@@ -129,7 +138,17 @@ export function Drawer(props: Props) {
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-20 bg-panel pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgb(0_0_0/0.35)] short:static short:flex-none short:shadow-none">
-      <OfferTray game={props.game} me={props.me} compact={panel !== null} />
+      <EndVoteTray game={props.game} me={props.me} compact={panel !== null || offers !== '' || isCramped} />
+      <OfferTray
+        game={props.game}
+        me={props.me}
+        compact={panel !== null || (hasVote && seenOffers !== offers)}
+        isCrowded={hasVote}
+        onSee={() => {
+          openPanel(null);
+          setSeenOffers(offers);
+        }}
+      />
       {panel && (
         <section id="drawer" aria-label={TABS[panel].label} className="flex h-[52dvh] flex-col rounded-t-2xl short:h-[calc(100dvh-14rem)]">
           <header className="flex flex-none items-center justify-between border-b border-line py-1 pr-1 pl-4">

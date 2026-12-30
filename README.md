@@ -103,6 +103,15 @@ The host can choose **Short, 20 rounds** in the waiting room. The full game, pla
 - The richest player wins. Cash, deeds at their price and buildings at all they cost to put up count; jail-free cards do not. A mortgaged deed counts at its price less what redeeming it costs.
 - On a tie, more cash wins, then more deeds, then the later seat, which had its turns after the others.
 
+## Ending a game early
+
+Anyone still in a game, short or full, can stop it for everyone: **Leave game** at the top, then **Ask to end the game**. If everybody agrees, the richest player wins, counted and ranked as at the end of a short game.
+
+- The people who are still in the game vote, as long as they are connected or have been away for less than a minute. Bots, spectators and players away for longer do not, but bots and absent players are ranked and can win. With nobody else to ask, the game ends at once.
+- Play goes on during the vote. One **Keep playing** closes it, also from someone who had agreed. It lapses after about one round, and the same player can ask again only then.
+- Once all have agreed it is final. A move, card, auction or debt is finished first; a deed that could still be bought stays unsold, and open offers close.
+- Leaving without a vote still puts the player out, with their property going to the bank. If everyone just disconnects, the game waits, and the room closes after 10 minutes without a winner.
+
 ## Removing and muting players
 
 **Removing.** The host can remove another person: with the X in the waiting room, or by tapping the player during a game. In the waiting room that frees the seat. During a game a bot plays on in it, with the same cash, deeds, buildings, position, bids and debts, and open offers with that player close. It cannot be undone.
@@ -171,7 +180,7 @@ The host can add bots in the waiting room, one at a time or to fill every seat, 
 - `client/src/components/` - screens, board, dice and panels
 - `shared/src/rules.ts` - rules the server enforces and the client and bots consult, such as whether a trade or a building is possible
 - `docs/deploy.md` - the deployment guide; `scripts/deploy.sh` - the script that updates a server set up that way, tested by `scripts/deploy.test.ts`
-- `e2e/` - the browser tests: `run.ts` works out a seeded game in the engine, then repeats it through the interface; `controls.ts`, `trade.ts`, `bots.ts`, `connection.ts`, `restart.ts`, `rematch.ts`, `removal.ts` and `short.ts` cover the rest. `load.ts` is the load test
+- `e2e/` - the browser tests: `run.ts` works out a seeded game in the engine, then repeats it through the interface; `controls.ts`, `trade.ts`, `bots.ts`, `connection.ts`, `restart.ts`, `rematch.ts`, `removal.ts`, `short.ts` and `endVote.ts` cover the rest. `load.ts` is the load test
 
 `SIM_GAMES=400 npm test` runs a deeper random-game consistency check, at about two seconds a game; the default is 16 games. `BOT_GAMES=100 BOT_STATS=1 npx vitest run server/test/bots.test.ts --reporter=verbose` plays more games between bots and prints how they went.
 

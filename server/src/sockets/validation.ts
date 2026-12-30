@@ -74,6 +74,7 @@ export const cancelTradeSchema = z.object({ tradeId });
 /** Whom the host removes: a bot or a person. */
 export const removeSeatSchema = z.object({ playerId: seatId });
 export const roundLimitSchema = z.object({ roundLimit: z.literal(SHORT_GAME_ROUNDS).nullable() });
+export const answerEndSchema = z.object({ agree: z.boolean() });
 
 export const chatSchema = z.object({ text: cleaned(MAX_CHAT_LENGTH).refine((text) => !isBlank(text), 'Write a message first.') });
 /** Events without a payload. Whatever a client sends anyway is ignored. */

@@ -98,7 +98,7 @@ export function raisableCash(state: Pick<GameState, 'properties'>, playerId: str
   return total;
 }
 
-/** What a player is worth when a short game ends. */
+/** What a player is worth when a game is decided by wealth. */
 export interface Wealth {
   cash: number;
   /** At their price. A mortgaged one counts for its price less what redeeming it costs. */
@@ -133,6 +133,14 @@ export function richestFirst(state: Pick<GameState, 'players' | 'properties'>): 
     .map((player, seat) => ({ player, seat, total: wealthOf(state, player.id).total, deeds: deedCount(player.id) }))
     .sort((a, b) => b.total - a.total || b.player.cash - a.player.cash || b.deeds - a.deeds || b.seat - a.seat)
     .map(({ player }) => player);
+}
+
+/**
+ * Whose agreement it takes to end the game early: the people still in the game, unless they have been
+ * away for longer than their grace period. `now` is on the server's clock.
+ */
+export function endVoters(state: Pick<GameState, 'players'>, now: number): Player[] {
+  return state.players.filter((p) => !p.bankrupt && !p.isBot && (p.connected || (p.graceEndsAt !== null && p.graceEndsAt > now)));
 }
 
 /** A city cannot change hands while any city of its colour has buildings. */

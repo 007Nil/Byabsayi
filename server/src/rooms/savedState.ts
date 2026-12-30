@@ -115,6 +115,8 @@ const engineShape = z.object({
   pastTrades: z
     .array(z.object({ turn: count, fromId: id, toId: id, tileIds: z.array(tileId), accepted: z.boolean() }))
     .max(PAST_TRADES_LIMIT),
+  // Files from before games could be ended early have neither this nor `endAsked`.
+  endVote: z.object({ byId: id, turn: count, agreedIds: z.array(id).max(MAX_PLAYERS), isAgreed: z.boolean() }).nullable().default(null),
   log: z.array(z.object({ id: count, at: time, text })).max(LOG_LIMIT),
   deadline: z.object({ id: z.string().max(80), kind: z.enum(['LOBBY_GRACE', 'MOVE', 'CARD', 'AUCTION', 'DECISION']), at: time }).nullable(),
   winnerId: id.nullable(),
@@ -125,6 +127,7 @@ const engineShape = z.object({
     stepEndsAt: time,
     tradeSeq: count,
     pausedAt: time.nullable(),
+    endAsked: z.record(id, count).default({}),
   }),
 });
 
@@ -197,12 +200,21 @@ function inconsistency({ tokens, browsers, state }: SavedRoom): string | null {
   if (phase === 'LOBBY' ? round !== 0 : round < earliestRound(turn, players.length) || round > turn) return 'the round does not fit the turn';
   if (settings.roundLimit !== null && round > settings.roundLimit) return 'the game went on after its last round';
 
+  const { endVote } = state;
+  if (Object.entries(secret.endAsked).some(([playerId, asked]) => !find(playerId) || asked > turn)) return 'a request to end the game does not fit';
+  if (endVote) {
+    const { byId, agreedIds, isAgreed } = endVote;
+    if (phase === 'LOBBY' || endVote.turn > turn) return 'a vote to end the game does not fit the turn';
+    if (!isUnique(agreedIds) || !agreedIds.includes(byId) || !agreedIds.every(find)) return 'a vote to end the game counts the wrong players';
+    if (phase === 'GAME_OVER' && !isAgreed) return 'a vote is open after the game';
+  }
+
   if (phase === 'LOBBY') return state.pending || state.currentPlayerId !== null || state.trades.length > 0 ? 'the lobby is in play' : null;
   if (!find(state.currentPlayerId)) return 'nobody has the turn';
   const active = players.filter((p) => !p.bankrupt);
   if (phase === 'GAME_OVER') {
     if (find(state.winnerId)?.bankrupt !== false || state.pending || state.trades.length > 0) return 'the game is not really over';
-    return active.length > 1 && round !== settings.roundLimit ? 'the game ended with several players left' : null;
+    return active.length > 1 && round !== settings.roundLimit && !endVote?.isAgreed ? 'the game ended with several players left' : null;
   }
   if (active.length < 2) return 'too few players are left';
   if ((phase === 'ACTION_REQUIRED') !== (state.pending !== null)) return `the pending action does not fit ${phase}`;

@@ -14,9 +14,10 @@ export function GameOverPanel({ game, me }: { game: GameState; me: Player }) {
   const winner = game.players.find((p) => p.id === game.winnerId);
   if (!winner) return null;
   const { roundLimit } = game.settings;
-  // A short game may also end early, with one player left.
+  // Any game may also end with one player left.
   const isByWealth = game.players.filter((p) => !p.bankrupt).length > 1;
-  const summary = isByWealth ? `Richest after ${game.round} rounds` : 'Game over';
+  const summary = !isByWealth ? 'Game over' : game.endVote?.isAgreed ? 'Ended by agreement' : `Richest after ${game.round} rounds`;
+  const showsWealth = isByWealth || roundLimit !== null;
   const standings = [...game.players].sort((a, b) => (a.place ?? 0) - (b.place ?? 0));
 
   return (
@@ -48,10 +49,10 @@ export function GameOverPanel({ game, me }: { game: GameState; me: Player }) {
                   <PlayerToken player={player} className="size-8 text-lg" />
                   <span className="min-w-0 flex-1 py-1 leading-tight">
                     <span className="block truncate font-bold">{player.name}</span>
-                    {roundLimit !== null && !player.bankrupt && <WealthParts game={game} player={player} />}
+                    {showsWealth && !player.bankrupt && <WealthParts game={game} player={player} />}
                   </span>
                   <span className="tabular text-soft">
-                    {player.bankrupt ? 'Bankrupt' : rupees(roundLimit === null ? player.cash : wealthOf(game, player.id).total)}
+                    {player.bankrupt ? 'Bankrupt' : rupees(showsWealth ? wealthOf(game, player.id).total : player.cash)}
                   </span>
                 </li>
               ))}

@@ -76,6 +76,7 @@ export function toPublicState(s: EngineState): GameState {
       id, fromId, toId, give: publicSide(give), receive: publicSide(receive),
     })),
     pastTrades: s.pastTrades.map(({ turn, fromId, toId, tileIds, accepted }) => ({ turn, fromId, toId, tileIds, accepted })),
+    endVote: s.endVote && { byId: s.endVote.byId, turn: s.endVote.turn, agreedIds: s.endVote.agreedIds, isAgreed: s.endVote.isAgreed },
     log: s.log,
     deadline: s.deadline && { id: s.deadline.id, kind: s.deadline.kind, at: s.deadline.at },
     winnerId: s.winnerId,

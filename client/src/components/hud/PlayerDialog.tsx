@@ -30,7 +30,7 @@ export function PlayerDialog({ game, me, player, onClose, onRemove }: Props) {
         <PlayerToken player={player} className="size-8 text-lg" />
         <span className="truncate">{isMe ? 'My deeds' : player.name}</span>
       </h2>
-      {game.settings.roundLimit !== null && !player.bankrupt && (
+      {!player.bankrupt && (
         <p className="tabular px-4 text-soft">
           Worth <strong className="text-paper">{rupees(wealthOf(game, player.id).total)}</strong> in all
         </p>

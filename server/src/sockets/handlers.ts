@@ -20,6 +20,7 @@ import { SingleTimer } from '../rooms/timers.js';
 import { clientAddress } from './address.js';
 import { RateLimiter } from './rateLimit.js';
 import {
+  answerEndSchema,
   bidSchema,
   cancelTradeSchema,
   chatSchema,
@@ -257,6 +258,8 @@ export function registerHandlers(io: GameServer, rooms: RoomManager, { limits, s
     onIntent('trade:cancel', cancelTradeSchema, (playerId, { tradeId }) => ({ type: 'TRADE_CANCEL', playerId, tradeId }));
     onIntent('debt:settle', emptySchema, (playerId) => ({ type: 'SETTLE_DEBT', playerId }));
     onIntent('debt:bankrupt', emptySchema, (playerId) => ({ type: 'DECLARE_BANKRUPTCY', playerId }));
+    onIntent('game:proposeEnd', emptySchema, (playerId) => ({ type: 'PROPOSE_END', playerId }));
+    onIntent('game:answerEnd', answerEndSchema, (playerId, { agree }) => ({ type: 'ANSWER_END', playerId, agree }));
 
     on('chat:send', chatSchema, ({ text }) => {
       const seat = boundSeat();

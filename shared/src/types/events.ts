@@ -63,6 +63,11 @@ export type GameEvent =
   | { type: 'TRADE_DECLINED'; trade: TradeOffer }
   | { type: 'TRADE_CANCELLED'; trade: TradeOffer; reason: TradeEndReason }
   | { type: 'DEBT_OWED'; debtorId: string; creditorId: PartyId; amount: number }
+  | { type: 'END_PROPOSED'; playerId: string }
+  /** Without `agree` the request is closed. */
+  | { type: 'END_ANSWERED'; playerId: string; agree: boolean }
+  /** Not everyone agreed in time, or nobody who could is left. */
+  | { type: 'END_LAPSED' }
   | { type: 'PLAYER_BANKRUPT'; playerId: string; creditorId: PartyId }
   | { type: 'GAME_OVER'; winnerId: string };
 
@@ -166,6 +171,9 @@ export interface ClientToServerEvents {
   'trade:cancel': (payload: { tradeId: string }, ack: Ack) => void;
   'debt:settle': (ack: Ack) => void;
   'debt:bankrupt': (ack: Ack) => void;
+  /** Asks to end the game early, or agrees if somebody has asked already. */
+  'game:proposeEnd': (ack: Ack) => void;
+  'game:answerEnd': (payload: { agree: boolean }, ack: Ack) => void;
   'chat:send': (payload: { text: string }, ack: Ack) => void;
 }
 

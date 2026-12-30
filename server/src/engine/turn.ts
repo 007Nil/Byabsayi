@@ -38,7 +38,8 @@ export function advanceTurn(ctx: Ctx): void {
     const next = players[(seat + offset) % players.length];
     if (!next || next.bankrupt) continue;
     if (seat + offset < players.length) return beginTurn(ctx, next);
-    return ctx.state.round === ctx.state.settings.roundLimit ? endByWealth(ctx) : beginRound(ctx, next);
+    const { round, settings } = ctx.state;
+    return round === settings.roundLimit ? endByWealth(ctx, `${round} rounds are over.`) : beginRound(ctx, next);
   }
   throw new Error('No player left to take a turn');
 }

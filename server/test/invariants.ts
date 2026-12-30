@@ -93,9 +93,19 @@ export function checkInvariants(state: EngineState): void {
   const allCards = [...DECKS.CHANCE, ...DECKS.COMMUNITY_CHEST].map((c) => c.id).sort();
   if (cards.join() !== allCards.join()) throw new Error('cards were lost or duplicated');
 
+  const { endVote } = state;
+  if (endVote) {
+    if (state.phase === 'LOBBY' || (state.phase === 'GAME_OVER' && !endVote.isAgreed)) throw new Error(`an open vote in ${state.phase}`);
+    if (!endVote.agreedIds.includes(endVote.byId) || new Set(endVote.agreedIds).size !== endVote.agreedIds.length) throw new Error('the vote is miscounted');
+    // Agreement ends the game before anybody rolls, buys or manages again, unless the clock is stopped.
+    const mustFinish = state.phase === 'MOVING' || state.phase === 'GAME_OVER' || (state.pending !== null && state.pending.type !== 'BUY_OR_AUCTION');
+    if (endVote.isAgreed && !mustFinish && state.secret.pausedAt === null) throw new Error('the game went on after everyone agreed to end it');
+    if (!endVote.isAgreed && state.turn >= endVote.turn + active.length && state.secret.pausedAt === null) throw new Error('the vote should have lapsed');
+  }
+
   if (state.phase === 'GAME_OVER') {
     const byWealth = active.length > 1;
-    if (byWealth && (state.settings.roundLimit === null || state.round !== state.settings.roundLimit)) throw new Error('the game ended too early');
+    if (byWealth && !state.endVote?.isAgreed && (state.settings.roundLimit === null || state.round !== state.settings.roundLimit)) throw new Error('the game ended too early');
     if (active.length === 0 || state.players.find((p) => p.place === 1)?.id !== state.winnerId || state.pending) throw new Error('bad game over');
     const ranking = [...active].sort((a, b) => a.place! - b.place!).map((p) => wealthOnTheBoard(state, p.id));
     if (ranking.some((wealth, i) => i > 0 && wealth > ranking[i - 1]!)) throw new Error(`the ranking is wrong: ${ranking.join()}`);

@@ -56,6 +56,9 @@ export function planCues(events: readonly GameEvent[], myId: string | null): { c
       case 'TRADE_PROPOSED':
         if (event.trade.toId === myId) sound('card');
         break;
+      case 'END_PROPOSED':
+        if (event.playerId !== myId) sound('card');
+        break;
       case 'TRADE_ACCEPTED':
       case 'PROPERTY_ACQUIRED':
         sound('buy');

@@ -92,6 +92,18 @@ export interface PastTrade {
   accepted: boolean;
 }
 
+/** A request to end the game early, which everyone in `endVoters` has to agree to. */
+export interface EndVote {
+  /** Who asked, which counts as agreeing. */
+  byId: string;
+  /** The value of `GameState.turn` when they asked. */
+  turn: number;
+  /** May include players who have left since. */
+  agreedIds: string[];
+  /** Final: the game ends as soon as the current move, auction or debt is settled. */
+  isAgreed: boolean;
+}
+
 export type DeadlineKind = 'LOBBY_GRACE' | 'MOVE' | 'CARD' | 'AUCTION' | 'DECISION';
 
 export interface Deadline {
@@ -129,6 +141,8 @@ export interface GameState {
   trades: TradeOffer[];
   /** Oldest first, up to a limit. */
   pastTrades: PastTrade[];
+  /** The open request to end the game early. Kept once the game is over if everyone agreed to it. */
+  endVote: EndVote | null;
   log: LogEntry[];
   deadline: Deadline | null;
   winnerId: string | null;

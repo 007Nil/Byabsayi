@@ -1,7 +1,7 @@
-import type { GameState, Player } from '@byabsayi/shared';
+import { endVoters, type GameState, type Player } from '@byabsayi/shared';
 import { CircleQuestionMark, LogOut, Volume2, VolumeX } from 'lucide-react';
 import { useState } from 'react';
-import { goHome, leaveRoom } from '../../net/client';
+import { goHome, leaveRoom, send } from '../../net/client';
 import { toggleMuted, useStore } from '../../store';
 import { HowToPlay } from '../help/HowToPlay';
 import { IconButton } from '../ui/Button';
@@ -34,20 +34,48 @@ export function TopBar({ game, me }: { game: GameState; me: Player }) {
         <LogOut size={20} aria-hidden />
       </IconButton>
       {reading && <HowToPlay onClose={() => setReading(false)} />}
-      {leaving && (
-        <ConfirmDialog
-          title="Leave this game?"
-          body={
-            stillPlaying
-              ? 'You will be out of the game for good and your property goes to the bank. To take a break, just close the tab: your seat is kept for a while.'
-              : 'You will stop watching this game.'
-          }
-          confirm="Leave game"
-          onConfirm={() => void leaveRoom()}
-          onClose={() => setLeaving(false)}
-        />
-      )}
+      {leaving &&
+        (stillPlaying ? (
+          <LeaveDialog game={game} me={me} onClose={() => setLeaving(false)} />
+        ) : (
+          <ConfirmDialog
+            title="Leave this game?"
+            body="You will stop watching this game."
+            confirm="Leave game"
+            onConfirm={() => void leaveRoom()}
+            onClose={() => setLeaving(false)}
+          />
+        ))}
     </header>
+  );
+}
+
+/** Leaving gives everything up, so whoever only wants to stop is first offered to end the game for everyone. */
+function LeaveDialog({ game, me, onClose }: { game: GameState; me: Player; onClose: () => void }) {
+  const offset = useStore((s) => s.clockOffset);
+  const isAlone = endVoters(game, Date.now() + offset).length === 1;
+  const hasAgreed = game.endVote !== null && (game.endVote.isAgreed || game.endVote.agreedIds.includes(me.id));
+  const together = hasAgreed
+    ? 'You have agreed to end the game. '
+    : isAlone
+      ? 'End the game now and the richest player wins. '
+      : 'Time to stop? If everyone agrees to end the game, the richest player wins. ';
+  return (
+    <ConfirmDialog
+      title="Leave this game?"
+      body={`${together}If you leave, you are out for good and your property goes to the bank. To take a break, just close the tab: your seat is kept for a while.`}
+      alternative={
+        hasAgreed
+          ? undefined
+          : {
+              label: isAlone ? 'End the game now' : game.endVote ? 'Agree to end the game' : 'Ask to end the game',
+              onChoose: () => void send('game:proposeEnd'),
+            }
+      }
+      confirm="Leave game"
+      onConfirm={() => void leaveRoom()}
+      onClose={onClose}
+    />
   );
 }
 

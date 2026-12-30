@@ -25,6 +25,8 @@ export interface SecretState {
   tradeSeq: number;
   /** When the last human the clock runs for disconnected, or null while it is running. */
   pausedAt: number | null;
+  /** The value of `turn` when each player last asked to end the game, by player id. */
+  endAsked: Record<string, number>;
 }
 
 export interface EngineState extends GameState {
@@ -76,6 +78,8 @@ export type PlayerIntent = { playerId: string } & (
   | { type: 'TRADE_PROPOSE'; toId: string; give: TradeSide; receive: TradeSide; counterTo?: string | undefined }
   | { type: 'TRADE_RESPOND'; tradeId: string; accept: boolean }
   | { type: 'TRADE_CANCEL'; tradeId: string }
+  | { type: 'PROPOSE_END' }
+  | { type: 'ANSWER_END'; agree: boolean }
   /** Host only. The server chooses `botId`; the client only asks for a bot. */
   | { type: 'ADD_BOT'; botId: string }
   | { type: 'REMOVE_BOT'; botId: string }

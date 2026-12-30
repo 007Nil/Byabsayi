@@ -40,7 +40,12 @@ const example = BOARD.find((tile): tile is OwnableTile => 'price' in tile && til
 export const HOW_TO_PLAY: readonly RulesSection[] = [
   {
     title: 'Winning',
-    points: ['Buy deeds, collect rent and build. A player who cannot pay is out, and the last one left wins.'],
+    points: [
+      'Buy deeds, collect rent and build. A player who cannot pay is out, and the last one left wins.',
+      'To stop early, press Leave game at the top, then Ask to end the game. If everyone who is online and still in the game agrees, the richest player wins, counted as in a short game. Bots do not vote, but they can win.',
+      'Play goes on while the others decide. A request lapses after about one round, or as soon as anyone wants to keep playing.',
+      'Leaving on your own puts you out, and your property goes to the bank.',
+    ],
   },
   {
     title: 'Short game',

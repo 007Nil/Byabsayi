@@ -41,6 +41,8 @@ describe('a save file from before rounds and removals', () => {
       expect(Object.keys(rest).sort()).toEqual(['creator', 'tokens']);
       expect(state).not.toHaveProperty('round');
       expect(state.settings).not.toHaveProperty('roundLimit');
+      expect(state).not.toHaveProperty('endVote');
+      expect(state.secret).not.toHaveProperty('endAsked');
     }
   });
 
@@ -48,7 +50,7 @@ describe('a save file from before rounds and removals', () => {
     const { state, ...rest } = restored(code);
     const { state: old, ...oldRest } = room(code);
     const round = { QUEUE: 0, PAUSE: 2 }[code] ?? 1;
-    expect(state).toEqual({ ...old, round, settings: { ...old.settings, roundLimit: null } });
+    expect(state).toEqual({ ...old, round, settings: { ...old.settings, roundLimit: null }, endVote: null, secret: { ...old.secret, endAsked: {} } });
     expect(rest).toEqual({ ...oldRest, browsers: {}, removed: [] });
     if (code !== 'QUEUE') checkInvariants(state);
   });
@@ -76,6 +78,19 @@ describe('a save file from before rounds and removals', () => {
     for (const { state } of saved) expect(state.settings.roundLimit).toBeNull();
   });
 
+  it('can be ended by agreement', () => {
+    const game = new Game(2);
+    const { state } = restored('DEBTS');
+    game.state = state;
+    game.now = Math.max(state.secret.pausedAt ?? 0, state.deadline?.at ?? 0);
+    const people = state.players.filter((p) => !p.isBot && !p.bankrupt);
+    for (const { id } of people) game.do({ type: 'SET_CONNECTED', playerId: id, connected: true });
+    for (const { id } of people) game.do({ type: 'PROPOSE_END', playerId: id });
+    expect(game.state).toMatchObject({ phase: 'ACTION_REQUIRED', endVote: { isAgreed: true } });
+    while (game.state.phase !== 'GAME_OVER') game.expire();
+    checkInvariants(game.state);
+  });
+
   it('can start a short game in a lobby from the old file', () => {
     const game = new Game(2, { started: false });
     game.state = restored('QUEUE').state;
@@ -84,12 +99,12 @@ describe('a save file from before rounds and removals', () => {
   });
 });
 
-describe('a saved short game', () => {
-  const problemWith = (edit: (state: EngineState) => unknown, base = new Game(3, { roundLimit: 20 })): string | null => {
-    const parsed = parseSavedRoom(JSON.parse(JSON.stringify(savedRoomOf(base.arrange((s) => void edit(s)).state))));
-    return 'problem' in parsed ? parsed.problem : null;
-  };
+const problemWith = (edit: (state: EngineState) => unknown, base = new Game(3, { roundLimit: 20 })): string | null => {
+  const parsed = parseSavedRoom(JSON.parse(JSON.stringify(savedRoomOf(base.arrange((s) => void edit(s)).state))));
+  return 'problem' in parsed ? parsed.problem : null;
+};
 
+describe('a saved short game', () => {
   it('is refused if its rounds cannot be right', () => {
     expect(problemWith(() => {})).toBeNull();
     expect(problemWith((s) => Object.assign(s, { round: 20, turn: 60 }))).toBeNull();
@@ -113,5 +128,37 @@ describe('a saved short game', () => {
     for (const damage of [{ browsers: { p0: 'x' } }, { browsers: { stranger: 'a'.repeat(32) } }, { removed: ['x'] }, { removed: Array(51).fill('a'.repeat(32)) }]) {
       expect(parseSavedRoom({ ...good, ...damage }), JSON.stringify(damage).slice(0, 60)).toHaveProperty('problem');
     }
+  });
+});
+
+describe('a saved vote to end the game', () => {
+  const vote = { byId: 'p1', turn: 1, agreedIds: ['p1', 'p0'], isAgreed: false };
+  const over = { phase: 'GAME_OVER', winnerId: 'p1' };
+  const withVote = (changes: object, rest: object = {}) => (s: EngineState) => Object.assign(s, { endVote: { ...vote, ...changes }, ...rest });
+
+  it('comes back as it was', () => {
+    const game = new Game(3).do({ type: 'PROPOSE_END', playerId: 'p1' });
+    const parsed = parseSavedRoom(JSON.parse(JSON.stringify(savedRoomOf(game.state))));
+    if ('problem' in parsed) throw new Error(parsed.problem);
+    expect(parsed.room.state).toEqual(game.state);
+    expect(parsed.room.state.secret.endAsked).toEqual({ p1: 1 });
+  });
+
+  it('allows several players at the end of any game, if they agreed to it', () => {
+    expect(problemWith(withVote({ isAgreed: true }, over), new Game(3))).toBeNull();
+    expect(problemWith(withVote({ isAgreed: true }, over))).toBeNull();
+    expect(problemWith(withVote({}, over), new Game(3))).toBe('a vote is open after the game');
+  });
+
+  it('is refused if it cannot be right', () => {
+    expect(problemWith(withVote({}))).toBeNull();
+    const wrongPlayers = 'a vote to end the game counts the wrong players';
+    for (const agreedIds of [[], ['p0'], ['p1', 'p1'], ['p1', 'stranger']]) expect(problemWith(withVote({ agreedIds }))).toBe(wrongPlayers);
+    expect(problemWith(withVote({ byId: 'stranger', agreedIds: ['stranger'] }))).toBe(wrongPlayers);
+    expect(problemWith(withVote({ turn: 2 }))).toBe('a vote to end the game does not fit the turn');
+    expect(problemWith(withVote({ turn: 0 }), new Game(2, { started: false }))).toBe('a vote to end the game does not fit the turn');
+    for (const endAsked of [{ stranger: 1 }, { p0: 2 }]) expect(problemWith((s) => Object.assign(s.secret, { endAsked }))).toBe('a request to end the game does not fit');
+    for (const damage of [{ byId: 5 }, { turn: -1 }, { agreedIds: 'p1' }, { isAgreed: 'yes' }]) expect(problemWith(withVote(damage))).toContain('is not valid');
+    for (const endAsked of [null, { p0: -1 }, { p0: '1' }]) expect(problemWith((s) => Object.assign(s.secret, { endAsked }))).toContain('is not valid');
   });
 });

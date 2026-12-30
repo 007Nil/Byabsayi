@@ -6,6 +6,7 @@ import { applyCard } from './cards.js';
 import { acquireProperty, currentPlayer, emit, getPlayer, log, type Ctx } from './context.js';
 import { deriveDeadline } from './deadline.js';
 import { activeDebt, autoResolveDebt, declareBankruptcy, removeFromDebts, settleDebt } from './debt.js';
+import { answerEnd, proposeEnd, settleEndVote } from './endVote.js';
 import { payJailFine, rollInJail, sendToJail, useJailCard } from './jail.js';
 import { resolveLanding } from './landing.js';
 import { addBot, addPlayer, removeBot, removeFromLobby, reopenLobby, setRoundLimit, startGame } from './lobby.js';
@@ -30,8 +31,9 @@ export function applyAction(state: EngineState, action: Action, deps: EngineDeps
     if (error instanceof RuleError) return { error: { code: error.code, message: error.message } };
     throw error;
   }
-  dropLapsedOffers(ctx, state);
   pauseOrResume(ctx);
+  settleEndVote(ctx);
+  dropLapsedOffers(ctx, state);
   transferHostIfGone(ctx);
   ctx.state.deadline = deriveDeadline(ctx.state);
   ctx.state.version += 1;
@@ -95,6 +97,10 @@ function dispatch(ctx: Ctx, action: Action): void {
       return respondToTrade(ctx, getPlayer(state, action.playerId), action.tradeId, action.accept);
     case 'TRADE_CANCEL':
       return cancelTrade(ctx, getPlayer(state, action.playerId), action.tradeId);
+    case 'PROPOSE_END':
+      return proposeEnd(ctx, getPlayer(state, action.playerId));
+    case 'ANSWER_END':
+      return answerEnd(ctx, getPlayer(state, action.playerId), action.agree);
     case 'ADD_BOT':
       return addBot(ctx, getPlayer(state, action.playerId), action.botId);
     case 'REMOVE_BOT':

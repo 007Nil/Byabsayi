@@ -39,6 +39,13 @@ export function noticeFor(events: readonly GameEvent[], state: GameState, myId: 
         if (!why || (fromId !== myId && toId !== myId)) return null;
         return `${fromId === myId ? `Your offer to ${name(toId)}` : `${name(fromId)}’s offer`} lapsed: ${why}`;
       }
+      case 'END_PROPOSED':
+        // Somebody with nobody to ask ends the game at once.
+        return event.playerId === myId || state.phase === 'GAME_OVER' ? null : `${name(event.playerId)} asks to end the game`;
+      case 'END_ANSWERED':
+        return event.agree || event.playerId === myId ? null : `${name(event.playerId)} wants to keep playing`;
+      case 'END_LAPSED':
+        return 'Not everyone agreed to end the game, so it goes on';
       default:
         return null;
     }
