@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { wealthOf } from '@byabsayi/shared';
 import type { Page } from 'playwright-core';
-import { assertNoSidewaysScroll, assertReachable, DESKTOP, PHONE, scriptedRng, startGame } from './harness.js';
+import { assertNoSidewaysScroll, assertReachable, assertWorth, DESKTOP, PHONE, scriptedRng, startGame } from './harness.js';
 
 const { dice, rng } = scriptedRng('chance-14');
 const game = await startGame(
@@ -168,7 +168,15 @@ try {
     await shoot(phone, `over-${width}`);
     await click(phone, 'See the board');
     for (const name of ['Play again', 'Standings', 'Back to home']) await assertReachable(phone, name);
+    for (const player of [asha!, ravi!]) await assertWorth(phone, player.name, rupees(player.wealth.total));
     await shoot(phone, `over-board-${width}`);
+    if (width === 375) {
+      await click(phone, 'Wallets');
+      await phone.getByRole('region', { name: 'Wallets' }).waitFor();
+      for (const player of [asha!, ravi!]) await assertWorth(phone, player.name, rupees(player.wealth.total));
+      await shoot(phone, 'over-wallets-375');
+      await click(phone, 'Close drawer');
+    }
     await click(phone, 'Standings');
   }
   await phone.setViewportSize(PHONE.viewport!);

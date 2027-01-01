@@ -119,3 +119,12 @@ export async function assertNoSidewaysScroll(page: Page): Promise<void> {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.equal(overflow, 0, 'the page must not scroll sideways');
 }
+
+/** After the game the player's entry, in the list or the strip, has to give all they are worth, in full. */
+export async function assertWorth(page: Page, name: string, total: string): Promise<void> {
+  const entry = page.getByRole('list', { name: 'Players' }).last().getByRole('button', { name: new RegExp(`^${name}.*worth ${total}(?![\\d,])`, 'i') });
+  await entry.waitFor();
+  assert.match((await entry.textContent())!, new RegExp(`Worth ?${total}(?![\\d,])`), `${name}'s amount is not labelled`);
+  const isCut = await entry.getByText(total).evaluate((e) => e.scrollWidth > e.clientWidth);
+  assert.equal(isCut, false, `${name}'s total is cut off at ${page.viewportSize()!.width}px`);
+}

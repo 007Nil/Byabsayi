@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { wealthOf } from '@byabsayi/shared';
 import type { Page } from 'playwright-core';
 import type { SavedRoom } from '../server/src/rooms/savedState.js';
-import { assertNoSidewaysScroll, assertReachable, DESKTOP, PHONE, scriptedRng, startGame } from './harness.js';
+import { assertNoSidewaysScroll, assertReachable, assertWorth, DESKTOP, PHONE, scriptedRng, startGame } from './harness.js';
 
 const folder = mkdtempSync(join(tmpdir(), 'byabsayi-e2e-'));
 const saveFile = join(folder, 'games.json');
@@ -24,6 +25,7 @@ const game = await startGame(
 const { state, until, shoot } = game;
 
 const click = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' }).first().click();
+const rupees = (amount: number): string => `₹${new Intl.NumberFormat('en-IN').format(amount)}`;
 const seats = () => state().players.map((p) => p.name);
 
 try {
@@ -51,9 +53,10 @@ try {
   await third.getByRole('dialog').getByRole('button', { name: 'Leave game' }).click();
   await until('Meera is out', () => state().players[2]!.bankrupt);
 
-  // Losing everything takes long, so the save file takes Ravi's money.
+  // Losing everything takes long, so the save file takes Ravi's money. Asha gets enough for a total of six digits.
   await game.restart({}, 300, () => {
     const saved = JSON.parse(readFileSync(saveFile, 'utf8')) as { rooms: SavedRoom[] };
+    saved.rooms[0]!.state.players[0]!.cash = 120_000;
     saved.rooms[0]!.state.players[1]!.cash = 100;
     writeFileSync(saveFile, JSON.stringify(saved));
   });
@@ -68,6 +71,16 @@ try {
   await phone.getByRole('dialog').getByRole('button', { name: 'Play again' }).waitFor();
   await desk.getByRole('dialog').getByText('Waiting for Asha to play again').waitFor();
   assert.equal(await desk.getByRole('button', { name: 'Play again' }).count(), 0, 'only the host may start again');
+  // The last one left is shown with all she is worth, not only her cash. The others have nothing any more.
+  const asha = wealthOf(state(), state().players[0]!.id);
+  assert.ok(asha.cash >= 120_000 && asha.deeds > 0);
+  for (const page of [phone, desk]) {
+    const rows = await page.getByRole('dialog').getByRole('listitem').allTextContents();
+    assert.equal(rows.length, 3);
+    for (const part of ['Asha', `Cash ${rupees(asha.cash)}, deeds ${rupees(asha.deeds)}`]) assert.ok(rows[0]!.includes(part), `${part} is missing from ${rows[0]}`);
+    assert.ok(rows[0]!.endsWith(rupees(asha.total)), `${rupees(asha.total)} is missing from ${rows[0]}`);
+    for (const row of rows.slice(1)) assert.match(row, /Bankrupt$/);
+  }
   await shoot(phone, 'over-phone');
   await shoot(desk, 'over-desktop');
 
@@ -76,10 +89,12 @@ try {
   await phone.getByText('Connection lost').waitFor({ state: 'detached' });
   await click(phone, 'See the board');
   await click(desk, 'See the board');
+  await assertWorth(desk, 'Asha', rupees(asha.total));
   for (const [width, height] of [[375, 667], [320, 568], [667, 375]] as const) {
     await phone.setViewportSize({ width, height });
     // Turning the phone changes the layout, which shows the standings again.
     if (width > height) await click(phone, 'See the board');
+    await assertWorth(phone, 'Asha', rupees(asha.total));
     await assertReachable(phone, 'Play again');
     await assertReachable(phone, 'Back to home');
     await assertNoSidewaysScroll(phone);

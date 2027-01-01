@@ -1,4 +1,4 @@
-import type { GameState, Player } from '@byabsayi/shared';
+import { wealthOf, type GameState, type Player } from '@byabsayi/shared';
 import { Bot } from 'lucide-react';
 import { rupees } from '../../game/theme';
 import { endSpotlight, setSpotlight } from '../../store';
@@ -8,6 +8,11 @@ import { useSecondsLeft } from '../ui/hooks';
 function deedCount(game: GameState, playerId: string): string {
   const count = Object.values(game.properties).filter((p) => p.ownerId === playerId).length;
   return `${count} ${count === 1 ? 'deed' : 'deeds'}`;
+}
+
+/** All that a player is worth once the game is over, as in the results. Null during play and for the bankrupt, whose cash is shown. */
+function finalWorth(game: GameState, player: Player): number | null {
+  return game.phase === 'GAME_OVER' && !player.bankrupt ? wealthOf(game, player.id).total : null;
 }
 
 /** Short status, most important first. */
@@ -44,6 +49,7 @@ interface EntryProps {
 
 function PlayerRow({ game, player, isMe, onSelect }: EntryProps) {
   const status = useStatus(player);
+  const worth = finalWorth(game, player);
   const hasTurn = game.currentPlayerId === player.id && game.phase !== 'GAME_OVER';
   return (
     <li>
@@ -71,7 +77,10 @@ function PlayerRow({ game, player, isMe, onSelect }: EntryProps) {
             {player.jailFreeCards > 0 && `, ${player.jailFreeCards} jail-free`}
           </span>
         </span>
-        <span className="tabular font-display text-lg font-bold">{rupees(player.cash)}</span>
+        <span className="tabular text-right font-display text-lg font-bold">
+          {worth !== null && <span className="block font-sans text-xs leading-none font-normal text-soft">Worth </span>}
+          {rupees(worth ?? player.cash)}
+        </span>
       </button>
     </li>
   );
@@ -92,14 +101,19 @@ function PlayerChip({ game, player, isMe, onSelect }: EntryProps) {
   const status = useStatus(player);
   const hasTurn = game.currentPlayerId === player.id && game.phase !== 'GAME_OVER';
   const roomy = game.players.length <= 3;
+  const worth = finalWorth(game, player);
+  const money = worth === null ? rupees(player.cash) : `worth ${rupees(worth)} in all`;
+  // Six digits have to fit beside the token of three players, or in a sixth of the screen.
+  const isTight = worth !== null && game.players.length >= 3;
+  const narrowAmount = !isTight ? '' : roomy ? 'max-[22rem]:text-[10px] short:max-[45rem]:text-[10px]' : 'max-[23rem]:text-[10px]';
   return (
     <li className="min-w-0 flex-1">
       <button
         type="button"
         onClick={() => onSelect(player.id)}
         aria-current={hasTurn || undefined}
-        aria-label={`${player.name}${isMe ? ' (you)' : player.isBot ? ' (bot)' : ''}, ${rupees(player.cash)}${player.bankrupt ? '' : `, ${deedCount(game, player.id)}`}${status ? `, ${status}` : ''}`}
-        className={`flex h-15 w-full items-center justify-center rounded-lg border-2 ${roomy ? 'gap-2 px-1' : 'flex-col gap-0.5'} ${hasTurn ? 'border-marigold bg-raised' : 'border-transparent bg-panel'} ${player.bankrupt ? 'opacity-50' : ''}`}
+        aria-label={`${player.name}${isMe ? ' (you)' : player.isBot ? ' (bot)' : ''}, ${money}${player.bankrupt ? '' : `, ${deedCount(game, player.id)}`}${status ? `, ${status}` : ''}`}
+        className={`flex h-15 w-full items-center justify-center rounded-lg border-2 ${roomy ? `gap-2 px-1 ${isTight ? 'short:max-[45rem]:px-0' : ''}` : 'flex-col gap-0.5'} ${hasTurn ? 'border-marigold bg-raised' : 'border-transparent bg-panel'} ${player.bankrupt ? 'opacity-50' : ''}`}
       >
         <span className="relative flex-none">
           <PlayerToken player={player} className={roomy ? 'size-8 text-lg' : 'size-5 text-xs'} />
@@ -112,10 +126,13 @@ function PlayerChip({ game, player, isMe, onSelect }: EntryProps) {
         </span>
         <span className={`min-w-0 leading-tight ${roomy ? 'text-left' : 'w-full text-center'}`}>
           {roomy && <span className="block truncate text-sm">{isMe ? 'You' : player.name}</span>}
+          {worth !== null && <span className="block truncate text-[11px] leading-none text-soft">Worth</span>}
           {!player.bankrupt && (
-            <span className={`tabular block truncate font-bold ${roomy ? 'text-sm' : 'text-xs short:max-[45rem]:text-[10px]'}`}>{rupees(player.cash)}</span>
+            <span className={`tabular block truncate font-bold ${roomy ? 'text-sm' : 'text-xs short:max-[45rem]:text-[10px]'} ${narrowAmount}`}>
+              {rupees(worth ?? player.cash)}
+            </span>
           )}
-          {status && <span className="block truncate text-[11px] leading-none font-bold text-marigold">{player.bankrupt ? 'Out' : status}</span>}
+          {status && worth === null && <span className="block truncate text-[11px] leading-none font-bold text-marigold">{player.bankrupt ? 'Out' : status}</span>}
         </span>
       </button>
     </li>
